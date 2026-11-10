@@ -180,7 +180,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   const c = ctx as any
   const logger = createFileLogger(ctx.logger, join(dshHome(), 'mcp-bridge', 'bridge.log'))
   const ledger = new SessionLedger(join(dshHome(), 'mcp-bridge', 'sessions.json'))
-  type RouteControl = { current: any; assembled: any; taskSignal: AbortSignal; ready: Promise<void>; activate: () => void }
+  type RouteControl = { taskSignal: AbortSignal; ready: Promise<void>; activate: () => void }
   type Owned = { agent: any; dispose: () => Promise<void>; selection: RouteControl }
   const owned = new Map<string, Owned>()
   const sessionLocks = new Map<string, Promise<unknown>>()
@@ -316,14 +316,14 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     }
   }
 
-  function routeControl(selection: Selection, taskSignal: AbortSignal): RouteControl {
+  function routeControl(taskSignal: AbortSignal): RouteControl {
     let activate!: () => void
     const ready = new Promise<void>(resolve => { activate = resolve })
-    return { current: agentOptions(selection), assembled: undefined, taskSignal, ready, activate }
+    return { taskSignal, ready, activate }
   }
 
   function installRoute(agentCtx: Context, control: RouteControl) {
-    installModelSelection(agentCtx, control)
+    installModelSelection(agentCtx)
     // Official resume may wake persisted inbox work before its Promise returns.
     // Hold its first pre-step until admission is durable and monitoring is attached.
     agentCtx.on('agent/pre-step', async (_payload, next) => {
@@ -342,7 +342,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   async function createAgent(args: TaskArgs, selection: Selection, target: { cwd: string; workspace?: WorkspaceLike }, permissions: SelectionSettings, id: string, signal: AbortSignal) {
     const { cwd, workspace } = target
     const preset = await presetId()
-    const control = routeControl(selection, signal)
+    const control = routeControl(signal)
     const sessionId = SessionId(id)
     const handle = await c.agents.create({
       sessionId, meta: { cwd, agentPreset: preset }, agentOptions: agentOptions(selection),
@@ -366,7 +366,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     const known = owned.get(id)
     if (known) {
       if (known.agent.status === 'running') throw new Error('SESSION_BUSY: Harness 中的会话仍在运行')
-      known.selection.current = agentOptions(selection)
+      known.agent.model.select(agentOptions(selection))
       known.selection.taskSignal = signal
       applyApproval(known.agent, mode)
       return known.agent
@@ -376,12 +376,14 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     if (!(await ledger.get(id))) throw new Error('SESSION_NOT_MANAGED: 只能恢复本插件创建的磁盘会话')
     await requireSession(id, false)
     const preset = await presetId()
-    const control = routeControl(selection, signal)
+    const control = routeControl(signal)
     const handle = await c.agents.resume({
       resumeSessionId: SessionId(id), agentOptions: agentOptions(selection),
       setup: async (agentCtx: Context, agent: any) => {
         await c.agentPresets.mount(agentCtx, preset)
         installRoute(agentCtx, control)
+        // A resumed session's recorded choice outranks agentOptions, so record this task's route.
+        agent.model.select(agentOptions(selection))
         applyApproval(agent, mode, true)
       },
     })

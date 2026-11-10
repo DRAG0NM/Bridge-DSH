@@ -57,7 +57,7 @@ await writeFile(`${out}package.json`, JSON.stringify({
     './client': './lib/client.js',
     './package.json': './package.json',
   },
-  engines: { dsh: '0.2.1-rc.2' },
+  engines: { dsh: '0.2.2-rc.1' },
   dsh: {
     bundle: { patch: './cordis.patch.yml' },
     client: {
@@ -72,10 +72,10 @@ await writeFile(`${out}package.json`, JSON.stringify({
   peerDependencies: {
     '@deepseek-ai/cordis': '*',
     '@deepseek-ai/schemastery': '*',
-    '@deepseek-ai/dsh-agent': '0.2.1-rc.2',
-    '@deepseek-ai/dsh-llm': '0.2.1-rc.2',
-    '@deepseek-ai/dsh-session': '0.2.1-rc.2',
-    '@deepseek-ai/dsh-user-approval': '0.2.1-rc.2',
+    '@deepseek-ai/dsh-agent': '0.2.2-rc.1',
+    '@deepseek-ai/dsh-llm': '0.2.2-rc.1',
+    '@deepseek-ai/dsh-session': '0.2.2-rc.1',
+    '@deepseek-ai/dsh-user-approval': '0.2.2-rc.1',
   },
   license: 'MIT',
 }, null, 2) + '\n')

@@ -2,6 +2,20 @@
 
 [English](README.md) | 简体中文
 
+> **本仓库是 [FishCityBee/dsh-mcp-bridge](https://github.com/FishCityBee/dsh-mcp-bridge)（MIT）的 DeepSeek Harness Web 版移植**，面向 Harness **0.2.2-rc.1** 的 `web` profile。下文与本节不一致时，以本节为准。
+>
+> ```sh
+> git clone https://github.com/DRAG0NM/dsh-mcp-bridge-web.git
+> cd dsh-mcp-bridge-web
+> npm install
+> npm run build
+> npx @deepseek-ai/dsh@0.2.2-rc.1 plugin --profile web add "/绝对路径/dsh-mcp-bridge-web/dist-package"
+> ```
+>
+> 重启 `dsh web`，再按“快速开始”把 `dist-package/bin/stdio.mjs` 注册到 MCP 客户端。
+>
+> 已在 Windows 上经 MCP 中继跑通：状态、模型与工作区列表、发布、等待、读取、列出、取消、续接会话，以及调用工具的任务。尚未验证：Web 界面里的工具栏、其他平台、本仓库自带测试在 0.2.2-rc.1 上的结果。
+
 **为 Claude Code／Codex 调用 DeepSeek Harness 提供一个可视化控制台。** 在 Harness 中选择模型、供应商、工作区和新会话权限，通过 MCP 检查任务状态，并找回、继续这些调用产生的会话。
 
 这个项目适合希望减少主模型在辅助任务上投入，并改善反复调用 Harness 和大量会话管理的人。

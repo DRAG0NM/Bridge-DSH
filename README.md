@@ -2,6 +2,20 @@
 
 English | [简体中文](README.zh-CN.md)
 
+> **This repository is the DeepSeek Harness Web port** of [FishCityBee/dsh-mcp-bridge](https://github.com/FishCityBee/dsh-mcp-bridge) (MIT). It targets the `web` profile on Harness **0.2.2-rc.1**. Where the text below differs, this section wins.
+>
+> ```sh
+> git clone https://github.com/DRAG0NM/dsh-mcp-bridge-web.git
+> cd dsh-mcp-bridge-web
+> npm install
+> npm run build
+> npx @deepseek-ai/dsh@0.2.2-rc.1 plugin --profile web add "/absolute/path/to/dsh-mcp-bridge-web/dist-package"
+> ```
+>
+> Restart `dsh web`, then register `dist-package/bin/stdio.mjs` in your MCP client as described under Quick start.
+>
+> Run end to end on Windows through the MCP relay: status, model and workspace listing, start, wait, get, list, cancel, continuing a session, and a task that calls a tool. Not yet checked: the toolbar in the Web UI, other platforms, and this repository's own test suite on 0.2.2-rc.1.
+
 **A visible control panel for Claude Code and Codex delegation to DeepSeek Harness.** Choose the model, provider, workspace, and new-session permissions in Harness; inspect task state through MCP; find and continue the resulting conversations.
 
 This project is for people who want to spend less of their main model's effort on bounded supporting tasks, and make repeated Harness calls and the resulting sessions easier to manage.
