@@ -2,11 +2,11 @@
 
 [English](configuration.md) | 简体中文 | [README](../README.zh-CN.md)
 
-本文描述桥接插件 0.2.4。用 `harness_status` 检查当前配置和存储状态，用 `list_models` 查看当前允许调用方选择的模型。
+本文描述 Harness **Web profile** 上的桥接插件 **0.3.0**（`engines.dsh >=0.2.2-rc.1 <0.2.3`）。用 `harness_status` 检查当前配置和存储状态，用 `bridge_doctor` 做只读自检，用 `list_models` 查看当前允许调用方选择的模型。
 
 ## 模型选择
 
-工具栏决定任务约束。桥接没有写死一个通用的 DeepSeek 模型名，可用供应商、模型和推理等级都来自 Harness。
+Web 工具栏决定任务约束。桥接没有写死一个通用的 DeepSeek 模型名，可用供应商、模型和推理等级都来自 Harness。
 
 | 模式 | 供应商 | 模型与推理等级 |
 | --- | --- | --- |
@@ -38,7 +38,28 @@
 
 新建会话时，显式 `workspace` 优先于工具栏默认值，可以按 ID、标题或路径选择已有工作区。显式提供一个存在的目录，也可能为该目录创建 Harness 工作区。省略 `workspace` 时，必须已设置有效的工具栏默认工作区；桥接不会替换为调用方的当前目录。
 
-用 `sessionId` 续聊时，工作区上下文来自已有会话。不要用 `workspace` 尝试移动已有会话。由其他 owner 持有的 live 会话会被拒绝接管。工作区选择本身不构成安全边界。
+用 `sessionId` 续聊时，工作区上下文来自已有会话。不要用 `workspace` 尝试移动已有会话。工作区选择本身不构成安全边界。
+
+## 会话所有权（Issue #1）
+
+`list_sessions` 返回 `owned` 与 `liveStatus`（`idle` / `running` / `null`）。桥接区分五种状态：
+
+| 状态 | 含义 | 能否续跑 | 能否释放 |
+| --- | --- | --- | --- |
+| `owned` | 插件创建／恢复并持有 `AgentHandle` | 能（运行中不可） | 空闲时可 `release_session` |
+| unowned ledger live | live agent 属于桥接创建的 `[MCP]` 会话，但插件已丢失 handle（例如 HMR 或 Harness UI 重新加载后） | 仅只读复用，且路由与审批策略必须匹配 | 不能，`UNOWNED_LIVE_SESSION` |
+| external live | live 但不在插件账本 | 不能，`SESSION_NOT_MANAGED` | 不能 |
+| subagent | `session.header.origin === 'subagent'` | 不能，`SUBAGENT_NOT_CONTINUABLE` | 仅当它同时是 owned |
+| disk only | 账本 + 会话文件，无 live | 能，`resume` 后变为 owned | `{ released: false, reason: "not-live" }` |
+
+不变量：
+
+- 官方 disposer 是创建者持有的 capability；插件绝不 dispose 自己不拥有的 live agent。
+- 非 owned live 只做**只读复用**：不装路由 hook、不改权限预设、不覆盖审批策略；路由或审批不一致时返回 `CONFIG_CONFLICT`。
+- live 省略 `reasoningEffort` 时，先按模型目录的 `defaultEffort` 归一化再比较。
+- 插件卸载时 dispose 自己的 handle；附着其上的非 owned 运行任务只 detach 并标 `interrupted`，不取消。
+
+完整状态机见[设计文档](design.md#5-会话所有权状态机issue-1)。
 
 ## 新会话权限
 

@@ -25,13 +25,13 @@ Actual behavior / 实际行为：
 
 ## Environment / 环境
 
-- Bridge commit or version / 插件 commit 或版本：
-- Harness version / Harness 版本：
+- Bridge version or commit (this repo is `dsh-mcp-bridge-web`, current `0.3.0`) / 插件版本或 commit（本仓库为 `dsh-mcp-bridge-web`，当前 `0.3.0`）：
+- Harness version and profile (expected `web`, `engines.dsh >=0.2.2-rc.1 <0.2.3`) / Harness 版本与 profile（预期 `web`，`engines.dsh >=0.2.2-rc.1 <0.2.3`）：
 - Operating system / 操作系统：
 - Node.js version / Node.js 版本：
 - MCP client and version / MCP 客户端及版本：
 - Transport (stdio or HTTP) / 连接方式（stdio 或 HTTP）：
-- New or continued session / 新建会话或续聊：
+- Session state, if relevant (`owned` / `unowned ledger live` / `external` / `subagent` / disk-only) / 如相关请注明会话状态：
 
 ## Relevant settings / 相关设置
 
@@ -39,10 +39,11 @@ Actual behavior / 实际行为：
 
 ## Redacted evidence / 脱敏信息
 
-<!-- Paste the smallest relevant error excerpt. Remove prompts, source files, tokens, private paths, and personal information. / 只贴最小相关报错片段，去除提示词、源文件内容、token、私密路径和个人信息。 -->
+<!-- Paste the smallest relevant error excerpt. Include `bridge_doctor` (with secrets removed) when it helps. Remove prompts, source files, tokens, private paths, and personal information. / 只贴最小相关报错片段；如有帮助可附上去敏后的 `bridge_doctor`。去除提示词、源文件内容、token、私密路径和个人信息。 -->
 
 ## Checks / 提交前检查
 
 - [ ] I searched existing issues. / 我已搜索已有 Issue。
 - [ ] I removed secrets and private information. / 我已去除密钥和私密信息。
 - [ ] My reproduction does not require real user data or destructive actions against it. / 复现不需要真实用户数据，也不对其执行破坏性操作。
+- [ ] I stated which level I verified: offline test, isolated real host, or authenticated end-to-end. / 我注明了验证层级：离线测试、隔离真机，或带凭证的端到端。

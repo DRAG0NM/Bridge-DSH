@@ -1,6 +1,8 @@
-# 任务与会话维护
+# 任务、会话与工具
 
 [English](usage.md) | 简体中文 | [README](../README.zh-CN.md)
+
+本文对应 Harness **Web profile** 上的桥接插件 **0.3.0**。模型／审批配置见[配置与权限](configuration.zh-CN.md)；架构与会话所有权不变量见[设计文档](design.md)。
 
 ## 第一个任务
 
@@ -20,22 +22,71 @@
 
 ## 工具参考
 
-| 工具 | 用途与重要参数 |
-| --- | --- |
-| `harness_status` | 检查开关、模型模式、权限、配置版本和启动／存储错误 |
-| `list_models` | 查看工具栏当前允许选择的模型 |
-| `list_workspaces` | 列出 Harness 工作区 ID、标题和路径 |
-| `list_sessions` | 列出工作区会话；必填 `workspace`，可选 `includeArchived` |
-| `run_task` | 启动并等待一次任务 |
-| `start_task` | 启动后返回 `taskId`，不等完成 |
-| `wait_task` | 按 `taskId` 等待；可选 `timeoutSec` 只限制本次等待，不限制任务 |
-| `get_task` | 立即取得任务快照 |
-| `list_tasks` | 找回近期任务；可选 `activeOnly`、`limit` |
-| `cancel_task` | 按 `taskId` 请求取消，并检查后续状态 |
-| `delete_session` | `confirm: false` 只读预览；确认永久删除始终拒绝 |
-| `manage_sessions` | 按明确范围预览、归档、取消归档；确认 `delete` 始终拒绝 |
+共 14 个工具；所有错误都以 `isError: true` 的文本返回。
 
-`run_task` 和 `start_task` 接受 `task`，以及可选的 `workspace`、`sessionId`、`provider`、`model`、`reasoningEffort`、`title`。使用桥接返回的 ID，不要自行编造会话 ID，也不要从文件路径推导它。
+| 工具 | 参数 | 用途 |
+| --- | --- | --- |
+| `harness_status` | 无 | 开关、模型模式、权限、配置版本、启动／存储错误、归档与删除状态 |
+| `bridge_doctor` | 无 | 只读健康快照（见下） |
+| `list_models` | 无 | 工具栏当前允许选择的模型 |
+| `list_workspaces` | 无 | Harness 工作区 ID、标题、路径、会话数、是否默认 |
+| `list_sessions` | `workspace` 必填，`includeArchived?` | 会话行，含 `mcp`、`archived`、`pinned`、`live`、`owned`、`liveStatus` |
+| `release_session` | `sessionId` | 释放桥接拥有的空闲 live agent；绝不处置其他 owner 的 agent |
+| `run_task` | `task`，`workspace?`，`sessionId?`，`provider?`，`model?`，`reasoningEffort?`，`title?` | 启动并等待一次任务 |
+| `start_task` | 同上 | 启动后返回 `taskId`，不等完成 |
+| `wait_task` | `taskId`，`timeoutSec?` | 按 `taskId` 等待；超时只限制本次等待，不限制任务 |
+| `get_task` | `taskId` | 立即取得任务快照 |
+| `list_tasks` | `activeOnly?`，`status?: TaskStatus[]`，`limit?` | 找回近期任务；默认 20 条 |
+| `cancel_task` | `taskId` | 请求取消，并检查后续状态 |
+| `delete_session` | `sessionId`，`confirm` | `confirm:false` 预览；`confirm:true` 始终拒绝永久删除 |
+| `manage_sessions` | `workspace`，`action`，`mcpOnly?`，`olderThanDays?`，`includeArchived?`，`confirm?`，`previewToken?` | 预览／归档／取消归档；确认 `delete` 始终拒绝 |
+
+使用桥接返回的 ID，不要自行编造会话 ID，也不要从文件路径推导它。
+
+### `bridge_doctor`
+
+返回结构化、只读的快照：
+
+- `status`：`ok` | `warn` | `error`，以及 `issues[]`。
+- `readyState`、`startupError`、`storageError`。
+- `storage`：`dshHome`、`sessionsRoot`、`rootValid`，可选 `rootError`。
+- `transport`：`pipePath`、`endpointFile`、`endpointReadable`、可选 `endpoint`、`tokenFile`、`tokenPresent`、可选 `tokenError`、`httpEnabled`、可选 `httpEndpoint`。
+- `sessions`：`ledgerCount`、`liveCount`、`ownedLiveCount`、`unownedLedgerLiveCount`、`externalLiveCount`、`activeTasksCount`、`interruptedTasksCount`。
+- `models`：`ok`、`providers`、`models`、`failedProviders`。
+- `services`：`approvalAvailable`、`permissionPresetsAvailable`、`defaultPreset`。
+- `pendingDeletes`。
+
+它绝不输出 token，也不修改状态。全新 `DSH_HOME` 没有 sessions 目录、也没有模型目录时，报 `error`／`warn` 是符合事实的。
+
+### `list_sessions`
+
+每行包含 `sessionId`、`version`、`title`、`mcp`、`archived`、`pinned`、`live`、`owned`、`liveStatus`（`idle` / `running` / `null`）、`updatedAt`。`owned`/`liveStatus` 让[设计 §5](design.md#5-会话所有权状态机issue-1)的所有权状态可见，无需猜测。
+
+### `release_session`
+
+| 状态 | 结果 |
+| --- | --- |
+| owned 且空闲 | `{ sessionId, released: true }` —— dispose handle；会话文件与账本保留；不归档 |
+| owned 但运行中／有活动任务 | `SESSION_BUSY` |
+| live 但非 owned | `UNOWNED_LIVE_SESSION`（直接传 `sessionId` 续跑，或在 Harness 关闭它；插件不会处置它） |
+| 无 live agent | `{ sessionId, released: false, reason: "not-live" }` |
+
+### `list_tasks`
+
+`status` 可多选：`queued`、`running`、`waiting_approval`、`done`、`failed`、`cancelled`、`interrupted`。行内包含 `taskId`、`status`、`task`（截断 80 字符）、`sessionId`、工作区标题、ISO `createdAt`；取消后 runtime 仍在收敛时带 `settling: true`，活动任务带 `summary`。
+
+### 任务视图
+
+`run_task`、`start_task`、`wait_task`、`get_task`、`cancel_task` 返回 `{ taskId, ...record, settling?, summary?, idleSec? }`。重要字段：
+
+- `status`、`task`、`createdAt`/`startedAt`/`finishedAt`、`sessionId`、`workspace`、`cwd`。
+- `provider`、`model`、`reasoningEffort`、`requestedSelection`、`effectiveSelection`、`configVersion`、`configSource`、`selectionEvidence`、`requestCount`。
+- `progress`：`steps`、`toolCalls`、`lastTool?`、`lastText?`（最新文本尾部 300 字符）、`lastActivityAt`、`pendingApproval?`。
+- `approval`、`approvalDiagnostics[]`（最多 40 条，仅本任务事件）。
+- `termination`、`error`、`durability`、`persistenceError`、`baseline`、`eventBaseline`。
+- `result`：`finalText`（≤20,000 字符）、`toolCalls`（最后 50 次，参数各 ≤1,000 字符）；被截断时附 `textTruncated` + `totalTextLength`、`toolCallsTruncated` + `totalToolCalls`。
+
+截断元信息是权威的：没有标记就表示未被截断。
 
 ## 长任务、断线与取消
 
@@ -47,7 +98,7 @@
 2. 用比客户端工具超时更短的上限调用 `wait_task`，例如 `{"taskId":"<返回的任务 ID>","timeoutSec":45}`。
 3. 仍在执行时，按需要继续等待。避免高频调用 `get_task` 轮询。
 
-等待超时或客户端断线不会提出取消请求。重连后先用 `list_tasks` 找回任务，再决定是否重新提交。Harness 重启后，检查任务是否标为 `interrupted`；桥接不保证每个执行中的操作都能跨进程退出继续存活。
+等待超时或客户端断线不会提出取消请求。重连后先用 `list_tasks`（可带 `status:["interrupted","failed"]`）找回任务，再决定是否重新提交。Harness 重启后，检查任务是否标为 `interrupted`；桥接不保证每个执行中的操作都能跨进程退出继续存活。
 
 取消不是回滚。已经执行的文件操作、命令或供应商请求可能已经产生效果或费用。任务变为终态后检查结果，再管理会话或判断活动已完全停止。
 
@@ -57,13 +108,24 @@
 
 ## 继续已有对话
 
-在新任务中传入此前返回的 `sessionId`。桥接可继续自己管理的会话，拒绝接管其他 owner 持有的 live 会话；从磁盘恢复时，会话也必须在桥接管理记录中。
+在新任务中传入此前返回的 `sessionId`。桥接可继续以下状态：
 
-模型约束会针对新任务重新计算。新会话权限选择不会覆盖既有会话的权限。应读取返回的 `effectiveSelection`，而不是仅凭工具栏显示就认定已实际发起对应模型请求。
+- **owned**：handle 仍在，更新路由后执行。
+- **disk only**（账本 + 会话文件）：从磁盘恢复，恢复后归插件所有。
+- **unowned ledger live**：只读复用，仅当会话空闲且当前路由／审批策略与工具栏一致。
+
+会拒绝：
+
+- **external live**（不在插件账本）：`SESSION_NOT_MANAGED`。
+- **subagent** 会话：`SUBAGENT_NOT_CONTINUABLE`。
+- **运行中／busy**：`SESSION_BUSY`。
+- 非 owned live 的**路由或审批冲突**：`CONFIG_CONFLICT`，错误文本给出实际路由。
+
+应读取返回的 `effectiveSelection`，而不是仅凭工具栏显示就认定已实际发起对应模型请求。
 
 ## 归档与删除边界
 
-**0.2.4 插件内不存在可执行的永久删除路径。** `delete_session` 和 `manage_sessions` 的 `action: "delete"` 保留兼容的只读预览接口；确认执行始终返回 `PERMANENT_DELETE_UNSUPPORTED`。令牌、`confirm: true`、工具栏命令或旧 pending 文件都不能授权删除。拒绝之前不会处置 owner、移除工作区归属或删除 ledger 记录。
+**插件内不存在可执行的永久删除路径。** `delete_session` 和 `manage_sessions` 的 `action: "delete"` 保留兼容的只读预览接口；确认执行始终返回 `PERMANENT_DELETE_UNSUPPORTED`。令牌、`confirm: true`、工具栏命令或旧 pending 文件都不能授权删除。拒绝之前不会处置 owner、移除工作区归属或删除 ledger 记录。
 
 旧待删除文件只读报告，绝不执行或改写。损坏或无法读取会明确报告，不能当作空队列。若仍运行旧插件，请先阅读[升级说明](troubleshooting.zh-CN.md#清理限制与待删除队列)。
 
@@ -94,7 +156,7 @@
 }
 ```
 
-决定前先查看具体目标 ID。得到授权后，在 **60 秒**内带同样的工作区／动作／范围、`confirm: true` 和返回的 `previewToken` 提交。令牌绑定具体 ID 及记录版本；之后新出现的匹配会话不会加入该预览。令牌过期或目标变化时，应重新预览和审阅，不要绕过检查。
+预览返回 `{ workspace, action, dryRun: true, supported, mcpOnly, count, targets, previewToken, expiresInSec: 60, hint }`。决定前先查看具体目标 ID。得到授权后，在 **60 秒**内带同样的工作区／动作／范围、`confirm: true` 和返回的 `previewToken` 提交。令牌绑定具体 ID 及记录版本；之后新出现的匹配会话不会加入该预览。令牌过期或目标变化时，应重新预览和审阅，不要绕过检查。
 
 `confirm: true` 是调用方提交的值，不是人已批准的独立证据；调用客户端仍需获得适当用户授权。单会话 `delete_session` 不使用批量预览令牌，应先核对具体会话并用 `confirm: false` 预览。
 

@@ -125,7 +125,13 @@ await test('resume cancellation never sends its prompt',async f=>{
 },async f=>{await f.sessionFile('session-cold',{mcp:true})})
 await test('resume auto-wakes are gated before its Promise resolves',async f=>{
  const original=f.ctx.agents.resume.bind(f.ctx.agents),returnGate=gate(),started=gate()
- f.ctx.agents.resume=async options=>{const handle=await original(options);handle.agent.followup({content:[{type:'text',text:'persisted inbox auto-wake'}]});started.resolve();await returnGate.promise;return handle}
+ f.ctx.agents.resume=async options=>{
+  let handle
+  try{handle=await original(options);handle.agent.followup({content:[{type:'text',text:'persisted inbox auto-wake'}]})}
+  finally{started.resolve()}
+  await returnGate.promise
+  return handle
+ }
  const t=await f.call('start_task',{task:'new resume prompt',sessionId:'session-cold'});await started.promise;await sleep(20);assert.equal(f.requests.length,0);await f.call('cancel_task',{taskId:t.body.taskId});returnGate.resolve();const r=await f.call('wait_task',{taskId:t.body.taskId});assert.equal(r.body.status,'cancelled');assert.equal(f.requests.length,0);assert.ok(!f.sent.some(x=>x.text==='new resume prompt'))
 },async f=>{await f.sessionFile('session-cold',{mcp:true})})
 await test('running cancellation and approval cancellation remain cancelled',async f=>{
@@ -187,6 +193,170 @@ await test('tampered and legacy pending-delete paths never remove an outside mar
  await sleep(5200);assert.equal(await readFile(join(f.home,'outside-pending','marker'),'utf8'),'keep');assert.ok(f.logs.some(l=>l.includes('pending records retained; no deletion attempted')))
 },async f=>{
  const outside=join(f.home,'outside-pending');await mkdir(outside);await writeFile(join(outside,'marker'),'keep');await mkdir(join(f.home,'mcp-bridge'),{recursive:true});await writeFile(join(f.home,'mcp-bridge','pending-deletes.json'),JSON.stringify([{id:'../../outside-pending',directory:outside},{id:'session-legacy',directory:outside,version:'forged'}]))
+})
+// ---- Wave 1C: Issue #1 adoption / release matrix ------------------------------
+await test('unowned ledger idle session continues when live route matches the toolbar (omitted effort = defaultEffort)',async f=>{
+ f.values.singleEffort='low'
+ const id='session-adopted-idle'
+ const r=await f.call('run_task',{task:'adopted resume',sessionId:id})
+ assert.equal(r.body.status,'done');assert.ok(f.live.has(id))
+ assert.equal(r.body.effectiveSelection.reasoningEffort,'low');assert.equal(f.requests.at(-1).reasoningEffort,'low')
+ const row=(await f.call('list_sessions',{workspace:'ws'})).body.sessions.find(s=>s.sessionId===id)
+ assert.deepEqual([row.owned,row.live,row.liveStatus],[false,true,'idle'])
+},async f=>{
+ await f.sessionFile('session-adopted-idle',{mcp:true})
+ // No reasoningEffort: the live route equals the catalog default ('low'), so it
+ // matches the toolbar only through normalizeLiveSelection.
+ f.live.set('session-adopted-idle',f.agent('session-adopted-idle',{provider:'p',model:'a'}))
+})
+await test('unowned ledger idle session with another route is refused and left untouched',async f=>{
+ const id='session-adopted-mismatch',live=f.live.get(id)
+ const before=live.session.snapshotEvents().length
+ const r=await f.call('run_task',{task:'must not run',sessionId:id})
+ assert.equal(r.body.status,'failed');assert.match(String(r.body.error),/CONFIG_CONFLICT/);assert.match(String(r.body.error),/p\/b/)
+ assert.equal(f.requests.length,0);assert.equal(live.session.snapshotEvents().length,before)
+ assert.ok(f.sent.every(s=>s.text!=='must not run'));assert.equal(f.live.get(id),live)
+},async f=>{
+ await f.sessionFile('session-adopted-mismatch',{mcp:true})
+ f.live.set('session-adopted-mismatch',f.agent('session-adopted-mismatch',{provider:'p',model:'b',reasoningEffort:'high'}))
+})
+await test('unowned ledger running session is busy, not a config conflict and not touched',async f=>{
+ const id='session-adopted-busy',live=f.live.get(id)
+ const r=await f.call('run_task',{task:'busy adopted',sessionId:id})
+ assert.equal(r.body.status,'failed');assert.match(String(r.body.error),/SESSION_BUSY/);assert.ok(!/CONFIG_CONFLICT/.test(String(r.body.error)))
+ assert.equal(f.requests.length,0);assert.equal(f.live.get(id),live)
+},async f=>{
+ await f.sessionFile('session-adopted-busy',{mcp:true})
+ const live=f.agent('session-adopted-busy',{provider:'p',model:'a',reasoningEffort:'high'});live.status='running'
+ f.live.set('session-adopted-busy',live)
+})
+await test('only ledger-owned root sessions can be resumed or adopted',async f=>{
+ const personal='session-personal-only'
+ let r=await f.call('run_task',{task:'personal',sessionId:personal})
+ assert.equal(r.body.status,'failed');assert.match(String(r.body.error),/SESSION_NOT_MANAGED/)
+ r=await f.call('run_task',{task:'subagent disk',sessionId:'session-subagent-disk'})
+ assert.equal(r.body.status,'failed');assert.match(String(r.body.error),/SUBAGENT_NOT_CONTINUABLE/)
+ r=await f.call('run_task',{task:'subagent live',sessionId:'session-subagent-live'})
+ assert.equal(r.body.status,'failed');assert.match(String(r.body.error),/SUBAGENT_NOT_CONTINUABLE/)
+ assert.equal(f.requests.length,0)
+},async f=>{
+ await f.sessionFile('session-personal-only')
+ await f.sessionFile('session-subagent-disk',{mcp:true,origin:'subagent'})
+ await f.sessionFile('session-subagent-live',{mcp:true})
+ f.live.set('session-subagent-live',f.agent('session-subagent-live',{},[],[],{origin:'subagent'}))
+})
+await test('unowned live policy conflict refuses instead of silently rewriting approval',async f=>{
+ f.values.approvalMode='ask'
+ const id='session-adopted-policy',live=f.live.get(id)
+ const before=live.session.snapshotEvents().length
+ const r=await f.call('run_task',{task:'policy conflict',sessionId:id})
+ assert.equal(r.body.status,'failed');assert.match(String(r.body.error),/CONFIG_CONFLICT/);assert.match(String(r.body.error),/审批/)
+ assert.equal(live.session.snapshotEvents().length,before);assert.equal(f.asked,0);assert.equal(f.requests.length,0)
+},async f=>{
+ await f.sessionFile('session-adopted-policy',{mcp:true})
+ const live=f.agent('session-adopted-policy',{provider:'p',model:'a',reasoningEffort:'high'})
+ live.session.append('approval/policy',{policy:'never'})
+ f.live.set('session-adopted-policy',live)
+})
+await test('plugin unload detaches an adopted running session without cancelling or disposing it',async f=>{
+ const id='session-adopted-unload',live=f.live.get(id)
+ await f.call('start_task',{task:'slow:3000',sessionId:id})
+ await sleep(80)
+ assert.equal(live.status,'running')
+ await f.disposePlugin()
+ assert.equal(f.cancels.length,0)
+ assert.equal(f.live.get(id),live)
+ assert.ok(!live.session.snapshotEvents().some(e=>e.type==='turn/end'))
+ live.cancel({kind:'disposed'})
+ await live.whenIdle()
+},async f=>{
+ await f.sessionFile('session-adopted-unload',{mcp:true})
+ f.live.set('session-adopted-unload',f.agent('session-adopted-unload',{provider:'p',model:'a',reasoningEffort:'high'}))
+})
+await test('release_session only releases idle bridge-owned handles and refuses to detach others',async f=>{
+ const missing='session-release-not-live';await f.sessionFile(missing,{mcp:true})
+ let r=await f.call('release_session',{sessionId:missing})
+ assert.equal(r.error,false);assert.deepEqual(r.body,{sessionId:missing,released:false,reason:'not-live'})
+ const unowned='session-release-unowned';await f.sessionFile(unowned,{mcp:true})
+ const unownedLive=f.agent(unowned,{provider:'p',model:'a'});f.live.set(unowned,unownedLive)
+ r=await f.call('release_session',{sessionId:unowned})
+ assert.equal(r.error,true);assert.match(String(r.body),/UNOWNED_LIVE_SESSION/);assert.equal(f.live.get(unowned),unownedLive)
+ const ownedId=(await f.call('run_task',{task:'owned release'})).body.sessionId
+ r=await f.call('release_session',{sessionId:ownedId})
+ assert.equal(r.error,false);assert.deepEqual(r.body,{sessionId:ownedId,released:true})
+ assert.ok(!f.live.has(ownedId));assert.ok(!f.archived.includes(ownedId))
+ const released=(await f.call('list_sessions',{workspace:'ws'})).body.sessions.find(s=>s.sessionId===ownedId)
+ assert.deepEqual([released.live,released.owned],[false,false])
+ const running=await f.call('start_task',{task:'slow:3000'}),runningId=running.body.sessionId
+ await sleep(80)
+ r=await f.call('release_session',{sessionId:runningId})
+ assert.equal(r.error,true);assert.match(String(r.body),/SESSION_BUSY/)
+ await f.call('cancel_task',{taskId:running.body.taskId});await f.call('wait_task',{taskId:running.body.taskId})
+})
+await test('list_sessions reports bridge ownership and live status',async f=>{
+ const ownedId=(await f.call('run_task',{task:'owned row'})).body.sessionId
+ const liveId='session-row-live';await f.sessionFile(liveId,{mcp:true})
+ const live=f.agent(liveId,{provider:'p',model:'a'});f.live.set(liveId,live)
+ const diskId='session-row-disk';await f.sessionFile(diskId,{mcp:true})
+ const byId=async id=>(await f.call('list_sessions',{workspace:'ws'})).body.sessions.find(s=>s.sessionId===id)
+ assert.deepEqual([(await byId(ownedId)).owned,(await byId(ownedId)).live,(await byId(ownedId)).liveStatus],[true,true,'idle'])
+ assert.deepEqual([(await byId(liveId)).owned,(await byId(liveId)).live,(await byId(liveId)).liveStatus],[false,true,'idle'])
+ assert.deepEqual([(await byId(diskId)).owned,(await byId(diskId)).live,(await byId(diskId)).liveStatus],[false,false,null])
+ live.status='running'
+ const running=await byId(liveId)
+ assert.deepEqual([running.owned,running.live,running.liveStatus],[false,true,'running'])
+})
+await test('remember() refreshes recency so a continuously used bridge session survives eviction',async f=>{
+ const anchor=(await f.call('run_task',{task:'anchor'})).body.sessionId
+ const spill0=(await f.call('run_task',{task:'spill 0'})).body.sessionId
+ for(let i=1;i<9;i++){
+  await f.call('run_task',{task:'spill '+i})
+  const continued=await f.call('run_task',{task:'anchor '+i,sessionId:anchor})
+  assert.equal(continued.body.status,'done')
+ }
+ await sleep(50)
+ assert.ok(f.live.has(anchor));assert.ok(!f.live.has(spill0))
+ const row=(await f.call('list_sessions',{workspace:'ws'})).body.sessions.find(s=>s.sessionId===anchor)
+ assert.deepEqual([row.owned,row.live,row.liveStatus],[true,true,'idle'])
+})
+await test('bridge_doctor reports live session reconciliation, disabled warning and hides secrets',async f=>{
+ const ownedId=(await f.call('run_task',{task:'doctor owned'})).body.sessionId
+ const doc=await f.call('bridge_doctor')
+ assert.equal(doc.error,false);assert.equal(doc.body.status,'ok')
+ assert.equal(doc.body.sessions.ownedLiveCount,1);assert.equal(doc.body.sessions.unownedLedgerLiveCount,1);assert.equal(doc.body.sessions.externalLiveCount,1)
+ assert.equal(doc.body.models.ok,true);assert.equal(doc.body.transport.tokenPresent,true)
+ assert.ok(!JSON.stringify(doc.body).includes('offline-fixture-only'))
+ f.values.enabled=false
+ const disabledDoc=await f.call('bridge_doctor')
+ assert.equal(disabledDoc.error,false);assert.equal(disabledDoc.body.status,'warn');assert.equal(disabledDoc.body.enabled,false)
+},async f=>{
+ await f.sessionFile('session-doc-ledger-live',{mcp:true})
+ f.live.set('session-doc-ledger-live',f.agent('session-doc-ledger-live',{provider:'p',model:'a'}))
+ f.live.set('session-doc-external',f.agent('session-doc-external',{provider:'q',model:'c'}))
+})
+await test('list_tasks filters by status and cancel_task exposes settling while draining',async f=>{
+ await f.call('run_task',{task:'finished-one'})
+ const slow=await f.call('start_task',{task:'slow:400'});await sleep(25)
+ const cancelling=await f.call('cancel_task',{taskId:slow.body.taskId})
+ assert.equal(cancelling.body.status,'cancelled')
+ const doneOnly=await f.call('list_tasks',{status:['done']})
+ assert.equal(doneOnly.body.length,1);assert.equal(doneOnly.body[0].status,'done')
+ const cancelledOnly=await f.call('list_tasks',{status:['cancelled']})
+ assert.equal(cancelledOnly.body.length,1);assert.equal(cancelledOnly.body[0].taskId,slow.body.taskId)
+ await f.call('wait_task',{taskId:slow.body.taskId})
+})
+await test('summarize records truncation metadata when text or tool calls exceed bounds',async f=>{
+ const long='x'.repeat(20500)
+ const calls=Array.from({length:55},(_,i)=>({type:'tool-call',name:'tool_'+i,arguments:'{}'}))
+ const first=await f.call('run_task',{task:'init trunc'})
+ const id=first.body.sessionId
+ const live=f.live.get(id)
+ const origIdle=live.whenIdle.bind(live)
+ live.whenIdle=async()=>{await origIdle();live.inject({role:'assistant',content:[...calls,{type:'text',text:long}]})}
+ const r=await f.call('run_task',{task:'truncate check',sessionId:id})
+ assert.equal(r.body.status,'done',JSON.stringify(r.body))
+ assert.equal(r.body.result.textTruncated,true);assert.equal(r.body.result.totalTextLength,20500);assert.equal(r.body.result.finalText.length,20000)
+ assert.equal(r.body.result.toolCallsTruncated,true);assert.equal(r.body.result.totalToolCalls,55);assert.equal(r.body.result.toolCalls.length,50)
 })
 console.log(`REGRESSION ${passed} passed, ${failures} failed`)
 process.exitCode=failures?1:0

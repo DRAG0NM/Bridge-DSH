@@ -22,8 +22,11 @@ Describe the user-facing result. / 描述用户能看到的结果。
 
 Would this change grant new access, send data elsewhere, modify files, or delete history? / 是否需要新增访问权限、向其他地方传输数据、修改文件或删除历史？
 
+Does it touch session ownership (`owned` / `unowned ledger live` / `external` / `subagent`), model locking, approval policy, or the archive-only boundary? / 是否涉及会话所有权、模型锁定、审批策略或“仅归档”边界？
+
 ## Environment / 环境
 
-- Harness version / Harness 版本：
+- Bridge version / 插件版本（当前 `0.3.0`）：
+- Harness version and profile / Harness 版本与 profile：
 - MCP client / MCP 客户端：
 - Operating system / 操作系统：

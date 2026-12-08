@@ -30,12 +30,13 @@ import { buildCatalog, findModel, type Catalog } from './catalog.ts'
 import { SessionLedger } from './ledger.ts'
 import { createFileLogger, type BridgeLogger } from './log.ts'
 import { ACTIVE, TaskStore, type StoredTask, type TaskProgress } from './tasks.ts'
-import { configVersion, sameSelection, select, type Selection, type SelectionSettings } from './selection.ts'
+import { configVersion, normalizeLiveSelection, sameSelection, select, type Selection, type SelectionSettings } from './selection.ts'
 import { Semaphore } from './scheduler.ts'
 import { SessionFiles, validateSessionId } from './session-files.ts'
 import { readJson } from './persistence.ts'
 import { samePath } from './paths.ts'
 import { PERMANENT_DELETE_SUPPORTED, PERMANENT_DELETE_MESSAGE, refusePermanentDelete } from './deletion.ts'
+import { collectDoctorReport } from './doctor.ts'
 
 export const name = 'mcp-bridge'
 export const inject = ['llm', 'agents', 'agentPresets', 'workspaceRegistry', 'sessionPersistence', 'permissionPresets']
@@ -189,9 +190,9 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   const runtimes = new Map<string, TaskRuntime>()
   const dispatching = new Map<string, StoredTask>()
   let unloading = false
-  const busySessions = () => new Set([
-    ...[...taskStore.records.values()].filter(r => ACTIVE.includes(r.status) && r.sessionId).map(r => r.sessionId!),
-    ...[...runtimes.values()].flatMap(r => r.sessionId ? [r.sessionId] : []),
+  const busySessions = (exceptTaskId?: string) => new Set([
+    ...[...taskStore.records.values()].filter(r => ACTIVE.includes(r.status) && r.sessionId && r.id !== exceptTaskId).map(r => r.sessionId!),
+    ...[...runtimes.entries()].filter(([id]) => id !== exceptTaskId).flatMap(([, r]) => r.sessionId ? [r.sessionId] : []),
   ])
   const semaphore = new Semaphore(() => config.maxConcurrentTasks)
 
@@ -295,6 +296,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
 
   /** Keep handles for reuse; evict the least recently used idle ones (never one with a running task). */
   function remember(id: string, handle: Owned) {
+    owned.delete(id)
     owned.set(id, handle)
     const busy = busySessions()
     for (const [candidate, old] of owned) {
@@ -361,21 +363,46 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     return handle.agent
   }
 
-  async function continueAgent(id: string, selection: Selection, mode: SelectionSettings['approvalMode'], signal: AbortSignal) {
+  async function continueAgent(id: string, selection: Selection, mode: SelectionSettings['approvalMode'], signal: AbortSignal, taskId?: string) {
     validateSessionId(id)
     const known = owned.get(id)
     if (known) {
-      if (known.agent.status === 'running') throw new Error('SESSION_BUSY: Harness 中的会话仍在运行')
+      if (known.agent.status === 'running' || busySessions(taskId).has(id)) throw new Error('SESSION_BUSY: Harness 中的会话仍在运行')
+      remember(id, known)
       known.agent.model.select(agentOptions(selection))
       known.selection.taskSignal = signal
       applyApproval(known.agent, mode)
       return known.agent
     }
-    // A bare live Agent has neither our disposer capability nor our routing hooks.
-    if (c.agents.get(SessionId(id))) throw new Error('CONFIG_CONFLICT: 非本插件拥有的 live 会话不能安全切换模型或审批配置，请先在 Harness 关闭该会话')
-    if (!(await ledger.get(id))) throw new Error('SESSION_NOT_MANAGED: 只能恢复本插件创建的磁盘会话')
-    await requireSession(id, false)
+    if (!(await ledger.get(id))) throw new Error('SESSION_NOT_MANAGED: 只能恢复或接管本插件创建的会话')
+    const live = c.agents.get(SessionId(id))
+    if (live) {
+      if (live.status === 'running' || busySessions(taskId).has(id)) throw new Error('SESSION_BUSY: Harness 中的会话仍在运行')
+      if (live.session?.header?.origin === 'subagent') throw new Error('SUBAGENT_NOT_CONTINUABLE: 子智能体会话不能通过此工具继续')
+      const cat = await catalog()
+      const opt = live.options?.provider && live.options?.model
+        ? { provider: live.options.provider, model: live.options.model, ...(live.options.reasoningEffort ? { reasoningEffort: live.options.reasoningEffort } : {}) }
+        : undefined
+      const current: Selection | undefined = live.model?.current?.() ?? live.model?.selection?.() ?? live.model?.currentSelection?.() ?? opt
+      if (!current || !sameSelection(normalizeLiveSelection(current, cat), normalizeLiveSelection(selection, cat))) {
+        const curLabel = current ? `${current.provider}/${current.model}${current.reasoningEffort ? ` (${current.reasoningEffort})` : ''}` : '未知'
+        const reqLabel = `${selection.provider}/${selection.model}${selection.reasoningEffort ? ` (${selection.reasoningEffort})` : ''}`
+        throw new Error(`CONFIG_CONFLICT: 该 [MCP] 会话当前正由 Harness 持有为 live 状态（${curLabel}），与工具栏当前锁定配置（${reqLabel}）不一致；请对齐工具栏配置或重开 Harness 后重试`)
+      }
+      const policy = c.get('approval')?.effectivePolicy?.(live.session)
+      if (mode !== 'inherit' && policy !== mode) {
+        throw new Error(`CONFIG_CONFLICT: 该 [MCP] 会话当前审批策略（${policy ?? 'unknown'}）与工具栏配置（${mode}）不一致，不能静默覆盖外部 live 会话的审批保护`)
+      }
+      // Reuse only the selected live agent. It remains unowned and receives no bridge hooks, preset changes, or approval rewrites.
+      if (c.agents.get(SessionId(id)) !== live) throw new Error('SESSION_CHANGED: live 会话已变化，请重试')
+      if (live.status === 'running' || busySessions(taskId).has(id)) throw new Error('SESSION_BUSY: Harness 中的会话仍在运行')
+      live.model?.select?.(agentOptions(selection))
+      return live
+    }
+    const snapshot = await requireSession(id, false)
+    if (snapshot?.header?.origin === 'subagent') throw new Error('SUBAGENT_NOT_CONTINUABLE: 子智能体会话不能通过此工具继续')
     const preset = await presetId()
+    if (c.agents.get(SessionId(id))) throw new Error('SESSION_CHANGED: 恢复期间 live 会话已出现，请重试')
     const control = routeControl(signal)
     const handle = await c.agents.resume({
       resumeSessionId: SessionId(id), agentOptions: agentOptions(selection),
@@ -436,7 +463,16 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       }
       if (texts.length) finalText = texts.join('\n')
     }
-    return { finalText: finalText.slice(0, 20000), toolCalls: toolCalls.slice(-50) }
+    const totalTextLength = finalText.length
+    const totalToolCalls = toolCalls.length
+    const textTruncated = totalTextLength > 20000
+    const toolCallsTruncated = totalToolCalls > 50
+    return {
+      finalText: finalText.slice(0, 20000),
+      toolCalls: toolCalls.slice(-50),
+      ...(textTruncated ? { textTruncated: true, totalTextLength } : {}),
+      ...(toolCallsTruncated ? { toolCallsTruncated: true, totalToolCalls } : {}),
+    }
   }
 
   interface MonitorState { eventSeq: number; approvals: Map<string, { toolName: string; reason?: string }>; singleUseSeen: boolean }
@@ -517,6 +553,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
         await durable(record)
         signal.throwIfAborted()
         if (configVersion(snapshot()) !== record.configVersion) throw new Error('CONFIG_CONFLICT: 配置在启动准备期间改变，请重试')
+        if (agent.status !== undefined && agent.status !== 'idle') throw new Error('SESSION_BUSY: Harness 中的会话正在运行（可能刚从界面发起新轮次）')
         dispatching.set(record.sessionId!, record)
         agent.followup(createUserMessage({ content: [{ type: 'text', text: prompt }], source: { kind: 'user' } } as any))
         owned.get(record.sessionId!)?.selection.activate()
@@ -610,7 +647,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       Object.assign(record, resolved.selection, { configVersion: resolved.version })
       const legacyApproval = resolved.settings.newSessionPermission === 'default' ? resolved.settings.approvalMode : 'inherit'
       const agent = args.sessionId
-        ? await continueAgent(args.sessionId, resolved.selection, legacyApproval, runtime.controller.signal)
+        ? await continueAgent(args.sessionId, resolved.selection, legacyApproval, runtime.controller.signal, record.id)
         : await createAgent(args, resolved.selection, target!, resolved.settings, record.sessionId!, runtime.controller.signal)
       runtime.controller.signal.throwIfAborted()
       const reg = registry()
@@ -652,7 +689,11 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     await taskStore.flush()
   }
   let startupError: string | undefined
-  const ready = recoverTasks().catch(error => { startupError = 'STORAGE_RECOVERY_FAILED'; throw error })
+  let readyState: 'pending' | 'ready' | 'failed' = 'pending'
+  const ready = recoverTasks().then(
+    () => { readyState = 'ready' },
+    error => { readyState = 'failed'; startupError = 'STORAGE_RECOVERY_FAILED'; throw error },
+  )
   void ready.catch(() => logger.error('STORAGE_RECOVERY_FAILED: task admission blocked'))
 
   function describeProgress(record: StoredTask): string {
@@ -665,9 +706,11 @@ export function apply(ctx: Context, config: BridgeConfig): void {
 
   function taskView(record: StoredTask) {
     const idleSec = Math.round((Date.now() - record.progress.lastActivityAt) / 1000)
+    const settling = record.status === 'cancelled' && runtimes.has(record.id)
     return {
       taskId: record.id,
       ...record,
+      ...(settling ? { settling: true } : {}),
       ...(ACTIVE.includes(record.status) ? { summary: describeProgress(record), idleSec } : {}),
     }
   }
@@ -770,12 +813,13 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   }
 
   async function describeSession(id: string) {
+    validateSessionId(id)
     await requireStorageRoot()
     const reg = registry()
-    validateSessionId(id)
     const activity = await files.activity(id)
     const snapshot = await c.sessionPersistence.stat(SessionId(id))
     const modified = activity.updatedAt
+    const liveAgent = c.agents.get(SessionId(id))
     return {
       sessionId: id,
       version: JSON.stringify([activity.version, snapshot?.revision ?? null, c.agents.get(SessionId(id))?.session?.seq ?? null, reg.archivedSessionIds.map(String).includes(id)]),
@@ -783,9 +827,30 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       mcp: (await ledger.get(id)) !== undefined,
       archived: reg.archivedSessionIds.includes(id),
       pinned: reg.pinnedSessionIds.includes(id),
-      live: c.agents.get(SessionId(id)) !== undefined,
+      live: liveAgent !== undefined,
+      owned: owned.has(id),
+      liveStatus: liveAgent?.status ?? null,
       updatedAt: modified ? new Date(modified).toISOString() : undefined,
     }
+  }
+
+  async function releaseSession(id: string) {
+    validateSessionId(id)
+    return withSessionLock(id, async () => {
+      const liveAgent = c.agents.get(SessionId(id))
+      if (liveAgent?.status === 'running' || busySessions().has(id)) throw new Error('SESSION_BUSY: 运行中的会话不能释放')
+      const handle = owned.get(id)
+      if (!handle) {
+        if (liveAgent) {
+          throw new Error('UNOWNED_LIVE_SESSION: 该 live 会话由 Harness 界面或其他持有方加载，插件无权强制卸载；若是本插件创建的空闲 [MCP] 会话，可直接传 sessionId 续跑，或等待 Harness 重启后再继续')
+        }
+        return { sessionId: id, released: false, reason: 'not-live' as const }
+      }
+      if (liveAgent !== handle.agent) throw new Error('SESSION_CHANGED: owned 会话已变化，请重试')
+      await handle.dispose()
+      if (owned.get(id) === handle) owned.delete(id)
+      return { sessionId: id, released: true }
+    })
   }
 
   async function listSessions(query: string, includeArchived: boolean) {
@@ -1098,9 +1163,40 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   }
 
   function buildServer(): McpServer {
-    const server = new McpServer({ name: 'dsh-mcp-bridge', version: '0.2.4' })
+    const server = new McpServer({ name: 'dsh-mcp-bridge-web', version: '0.3.0' })
     server.tool('harness_status', '查看 Harness MCP 桥接状态：开关、模式、锁定模型/供应商、默认工作区、自动批准', {}, async () => {
       try { return text(await status()) } catch (error) { return failure(String(error)) }
+    })
+    server.tool('bridge_doctor', '运行只读健康自检：核查存储根目录、管道/令牌、账本与 live 会话状态、模型目录与服务依赖（不输出密钥）', {}, async () => {
+      try {
+        await ready.catch(() => undefined)
+        const report = await collectDoctorReport({
+          enabled: config.enabled.get(),
+          pipePath: config.pipePath || defaultPipePath(),
+          httpEnabled: config.httpEnabled,
+          httpEndpoint: endpoint.http,
+          endpointFile,
+          tokenFile: config.authTokenFile || join(dshHome(), 'harness-mcp-token.txt'),
+          dshHome: dshHome(),
+          sessionsRoot: c.sessionPersistence?.root,
+          startupError,
+          storageError: taskStore.error,
+          readyState,
+          requireStorageRoot,
+          ledgerEntries: () => ledger.entries(),
+          liveAgentIds: () => (c.agents?.list?.() ?? []).map((a: any) => String(a.id)),
+          ownedIds: () => [...owned.keys()],
+          tasks: () => taskStore.records.values(),
+          catalog,
+          approvalAvailable: typeof c.get('approval')?.effectivePolicy === 'function',
+          permissionPresetsAvailable: typeof c.get('permissionPresets')?.current === 'function',
+          defaultPreset: c.get('permissionPresets')?.defaultPreset ?? null,
+          pendingDeletes: pendingDiagnostics,
+        })
+        return text(report)
+      } catch (error) {
+        return failure(error instanceof Error ? error.message : String(error))
+      }
     })
     server.tool('list_models', '列出当前允许使用的模型和推理等级（单模型模式只有锁定的那一个）', {}, () => guarded(listModels))
     server.tool('list_workspaces', '列出 Harness 的全部工作区', {}, () => guarded(async () => {
@@ -1111,6 +1207,8 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       workspace: z.string().describe('工作区 id、名称或路径'),
       includeArchived: z.boolean().optional(),
     }, ({ workspace, includeArchived }) => guarded(() => listSessions(workspace, includeArchived ?? false)))
+    server.tool('release_session', '释放本插件拥有的空闲 live 会话；不关闭或接管其他组件拥有的会话', { sessionId: z.string() },
+      ({ sessionId }) => guarded(() => releaseSession(sessionId)))
     server.tool('run_task',
       '让 Harness 智能体执行任务，并一直等到它完成后返回结果（不会因为耗时长而被取消）。'
       + '调用会阻塞：Claude Code 超过 2 分钟会自动转为后台任务并在完成时通知你，不需要也不应该轮询。'
@@ -1133,16 +1231,19 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     }))
     server.tool('get_task', '立即返回任务当前状态与进度（不等待）', { taskId: z.string() },
       ({ taskId }) => guarded(async () => taskView(findTask(taskId))))
-    server.tool('list_tasks', '列出最近的 MCP 任务（用于连接中断后找回 taskId）', {
+    server.tool('list_tasks', '列出最近的 MCP 任务（用于连接中断后找回 taskId；支持按状态筛选，如 interrupted）', {
       activeOnly: z.boolean().optional().describe('只列出还在排队、运行或等待审批的任务'),
+      status: z.array(z.enum(['queued', 'running', 'waiting_approval', 'done', 'failed', 'cancelled', 'interrupted'])).optional().describe('按任务状态筛选（可多选，例如 ["interrupted", "failed"]）'),
       limit: z.number().optional(),
-    }, ({ activeOnly, limit }) => guarded(async () => [...taskStore.records.values()]
-      .filter(r => !activeOnly || ACTIVE.includes(r.status))
+    }, ({ activeOnly, status: statuses, limit }) => guarded(async () => [...taskStore.records.values()]
+      .filter(r => (!activeOnly || ACTIVE.includes(r.status)) && (!statuses?.length || statuses.includes(r.status)))
       .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, limit ?? 20)
       .map(r => ({
         taskId: r.id, status: r.status, task: r.task.slice(0, 80), sessionId: r.sessionId, workspace: r.workspace?.title,
-        createdAt: new Date(r.createdAt).toISOString(), ...(ACTIVE.includes(r.status) ? { summary: describeProgress(r) } : {}),
+        createdAt: new Date(r.createdAt).toISOString(),
+        ...(r.status === 'cancelled' && runtimes.has(r.id) ? { settling: true } : {}),
+        ...(ACTIVE.includes(r.status) ? { summary: describeProgress(r) } : {}),
       }))))
     server.tool('cancel_task', '取消任务（停止 Harness 中正在执行的智能体）', { taskId: z.string() }, ({ taskId }) => guarded(async () => {
       const record = findTask(taskId)

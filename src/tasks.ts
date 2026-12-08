@@ -26,6 +26,10 @@ export interface TaskProgress {
 export interface TaskResultData {
   finalText: string
   toolCalls: { name: string; arguments: string }[]
+  textTruncated?: boolean
+  totalTextLength?: number
+  toolCallsTruncated?: boolean
+  totalToolCalls?: number
 }
 
 export interface StoredTask {

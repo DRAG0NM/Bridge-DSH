@@ -4,25 +4,42 @@ English | [简体中文](troubleshooting.zh-CN.md) | [README](../README.md)
 
 ## Start here
 
-Record the bridge revision, Harness version, Node version, operating system, and MCP client/version. Check `harness_status` and the relevant, redacted portion of `$DSH_HOME/mcp-bridge/bridge.log`. Never share the token file or a complete private session archive.
+Record the bridge version (`0.3.0` or a commit), Harness version and profile (`web`), Node version, operating system, and MCP client/version. Call `bridge_doctor` and read the relevant, redacted portion of `$DSH_HOME/mcp-bridge/bridge.log`. Never share the token file or a complete private session archive.
 
-When upgrading an older installation with pending deletions, read the version-specific maintenance notes below before restarting the old plugin.
+`bridge_doctor` reports `status`, `issues[]`, storage-root validity, endpoint/token readability, ledger/live counts (owned / unowned-ledger / external), task counts, model catalog, permission/approval services, and pending deletions. It never prints the secret.
+
+When upgrading an older installation with pending deletions, read [Cleanup limitation](#cleanup-limitation-and-pending-deletions) before restarting the old plugin.
 
 ## The client cannot connect
 
-1. Confirm the intended Harness desktop host is running and the plugin loaded.
+1. Confirm the intended Harness Web host is running (`dsh --profile web`) and the plugin loaded.
 2. Check the client points to the actual `dist-package/bin/stdio.mjs`, with `pipe-tls.mjs` beside it.
-3. Confirm the client can launch Node 22+; GUI applications may have a different `PATH`.
+3. Confirm the client can launch Node 22.19+; GUI applications may have a different `PATH`.
 4. Confirm the relay and Harness use the same account, `DSH_HOME`, endpoint, and token configuration.
 5. After an upgrade, reconnect the MCP client. Old relay processes do not automatically become new ones.
 
 `PIPE_SERVER_AUTH_FAILED`, handshake failures, or missing-module errors commonly call for checking bundle/relay versions and paths. Do not disable TLS checks or expose the HTTP endpoint to work around them. `TOKEN_EMPTY` or token read errors require checking the intended file and its permissions; do not publish, overwrite, or regenerate credentials blindly.
 
+If `bridge_doctor` says the endpoint file is missing, the plugin did not reach its listen step. Check startup logs and whether the package was disabled by a version requirement (below).
+
+## The plugin was refused or disabled for its `engines.dsh`
+
+DSH evaluates `engines.dsh` from the built `dist-package/package.json`. The current range is `>=0.2.2-rc.1 <0.2.3`. An exact pin such as `0.2.2-rc.1` does **not** satisfy `0.2.2-rc.5`, and an unsupported plugin is refused at install or disabled at profile startup.
+
+- Prefer a bridge build whose range includes your Harness version.
+- If you deliberately accept the risk for an exact pair, grant it explicitly:
+
+  ```sh
+  dsh plugin --profile web allow-version dsh-mcp-bridge-web@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
+  ```
+
+  Exemptions are per exact plugin version and runtime version; re-grant after either changes. Do not hand-edit profile files to bypass the check.
+
 ## `CONFIG_CONFLICT` or unexpected model choices
 
 Read `harness_status` and `list_models`. By default, provider mode does not let the caller override the model or reasoning level. Omit guessed route parameters and let the toolbar settings apply. If you intentionally need caller overrides, change that setting yourself and choose a supported value.
 
-A task queued before a settings change can fail at admission if its explicit parameters conflict. A live session owned by another Harness component is also rejected rather than retargeted. Inspect the error before retrying, and do not duplicate a task that is already active.
+A task queued before a settings change can fail at admission if its explicit parameters conflict. A **live session the bridge does not own** is another case: if its current route differs from the toolbar (after normalizing an omitted effort to the model default) or its approval policy conflicts, the bridge refuses with `CONFIG_CONFLICT` rather than retargeting it. Inspect the error before retrying, and do not duplicate a task that is already active.
 
 `effectiveSelection: null` means the bridge has not observed a matching model request for the task. It is not proof that a particular provider was used.
 
@@ -41,8 +58,11 @@ Client timeouts, bridge wait limits, and task cancellation are different. See [l
 ## Workspace or session errors
 
 - **No default workspace:** choose one in the toolbar, or explicitly specify the intended workspace. Do not substitute the caller's current directory automatically.
-- **`SESSION_NOT_MANAGED`:** disk restoration is limited to bridge-managed sessions. Select a managed session returned by the bridge or start a new one.
-- **`SESSION_BUSY`:** wait for the existing activity/cancellation to settle. Do not use deletion to force the issue.
+- **`SESSION_NOT_MANAGED`:** the session is live but not in the bridge ledger, or a disk restore was attempted for a non-bridge session. Use a session returned by the bridge.
+- **`SESSION_BUSY`:** the session is running, or another bridge task still holds it. Wait for it to settle; do not force it with deletion.
+- **`UNOWNED_LIVE_SESSION`:** the live agent belongs to Harness or another component. The bridge will not dispose it. Continue it with its `sessionId`, or close it in Harness before retrying a release.
+- **`SUBAGENT_NOT_CONTINUABLE`:** sessions created by a subagent (`origin: "subagent"`) cannot be continued through this bridge.
+- **`SESSION_CHANGED`:** the live state changed during preparation. Re-read `list_sessions` and retry.
 - **`UNSUPPORTED_SESSION_STORAGE`:** this version only supports the checked `$DSH_HOME/sessions` JSONL root for session operations. Do not move files or bypass validation to force compatibility.
 
 ## Storage errors
@@ -51,19 +71,19 @@ Client timeouts, bridge wait limits, and task cancellation are different. See [l
 
 ## Cleanup limitation and pending deletions
 
-**0.2.4 refuses all plugin permanent-deletion execution.** Neither `confirm: true`, a preview token, the toolbar, a legacy mailbox command, nor automatic maintenance can bypass this. If permanent deletion is required, inspect and handle it yourself in the official application or tools; those deletion flows have not been verified here. No `rm` workaround is recommended.
+**0.3.0 refuses all plugin permanent-deletion execution.** Neither `confirm: true`, a preview token, the toolbar, a legacy mailbox command, nor automatic maintenance can bypass this. If permanent deletion is required, inspect and handle it yourself in the official application or tools; those deletion flows have not been verified here. No `rm` workaround is recommended.
 
 `autoCleanupDays` now controls automatic archival only; `0` disables it. Old `pending-deletes.json` data is retained byte-for-byte and never executed, cleared, or migrated as completed, regardless of the MCP switch or archival setting. `harness_status.permanentDeletion.pending` reports its count or an explicit unreadable state. Invalid JSON and read errors are not treated as an empty queue.
 
-These guarantees apply to the fixed plugin, not a still-running 0.2.2 installation. Before upgrading/reloading an older version with queued deletion requests, stop that old plugin and keep a backup. Do not erase its queue just to hide a warning. The fixed version does not repair data already deleted by an older version.
+These guarantees apply to this fixed Web build, not a still-running older installation. Before upgrading/reloading an older version with queued deletion requests, stop that old plugin and keep a backup. Do not erase its queue just to hide a warning. The fixed version does not repair data already deleted by an older version.
 
 Automatic archival preserves logs, cache, ledger, and workspace accounting and uses `stopActivity: false`. It skips local live/busy and uncertain sessions and allows the official activity check to refuse archival. It does not prove cross-process idleness and does not reclaim session-file space.
 
 ## Does Harness have a CLI?
 
-Yes. The official Harness project includes CLI, headless, SDK, ACP, and web-related workflows. See the [CLI README for the targeted Harness release](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.1-rc.2/apps/cli/README.md).
+Yes. The official Harness project includes CLI, headless, SDK, ACP, and web-related workflows. This bridge targets the `web` profile and is installed with `dsh plugin --profile web add …`; that is the documented main path now.
 
-This repository currently documents installing its plugin into the desktop profile and using that running host. That is not a claim that Harness has no CLI. A separately hosted/background profile for this bridge would need configuration and compatibility validation; it is not established by the desktop installation instructions. The CLI does not start the reserved desktop profile as an ordinary CLI session.
+See the official Harness CLI documentation for the release you run. A different profile or a background host would need its own configuration and compatibility validation; it is not established by the Web-profile instructions.
 
 ## Is it free? Does it bypass Claude or Codex quotas?
 
@@ -71,6 +91,6 @@ No fixed savings or free inference are promised. The bridge delegates work to th
 
 ## Is this the right workflow for me?
 
-It is most useful when you already use Harness, repeatedly delegate bounded work, and want visible model/permission controls plus reusable sessions. If you only need a single direct model call, the additional plugin, build, and running desktop host may be unnecessary overhead.
+It is most useful when you already use Harness, repeatedly delegate bounded work, and want visible model/permission controls plus reusable, releasable sessions. If you only need a single direct model call, the additional plugin, build, and running Web host may be unnecessary overhead.
 
 For unresolved issues, use the [bug template](../.github/ISSUE_TEMPLATE/bug_report.md) and the [contribution guide](../CONTRIBUTING.md). For security problems, follow [SECURITY.md](../SECURITY.md) without posting exploit details publicly.

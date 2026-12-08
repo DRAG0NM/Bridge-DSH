@@ -2,11 +2,11 @@
 
 English | [简体中文](configuration.zh-CN.md) | [README](../README.md)
 
-This page describes bridge 0.2.4. Use `harness_status` to inspect current configuration and storage health, and `list_models` to see the choices currently permitted to the caller.
+This page describes bridge **0.3.0** on the Harness **Web profile** (`engines.dsh >=0.2.2-rc.1 <0.2.3`). Use `harness_status` to inspect current configuration and storage health, `bridge_doctor` for a read-only self-check, and `list_models` for the choices currently permitted to the caller.
 
 ## Model selection
 
-The toolbar controls task constraints. There is no hard-coded universal DeepSeek model name in the bridge: available providers, models, and reasoning levels come from Harness.
+The Web toolbar controls task constraints. There is no hard-coded universal DeepSeek model name in the bridge: available providers, models, and reasoning levels come from Harness.
 
 | Mode | Provider | Model and reasoning |
 | --- | --- | --- |
@@ -38,7 +38,28 @@ Results distinguish `requestedSelection`, `effectiveSelection`, `configVersion`,
 
 For a new session, an explicit `workspace` takes precedence over the toolbar default. It can identify an existing workspace by ID, title, or path. An explicitly supplied existing directory can also cause a Harness workspace to be created for that directory. Omitting `workspace` requires a valid toolbar default; the bridge does not substitute the caller's current directory.
 
-When continuing with `sessionId`, the existing session supplies its workspace context. Do not use `workspace` to try to relocate an existing session. A live session owned elsewhere is rejected rather than taken over. Workspace selection alone does not impose a security boundary.
+When continuing with `sessionId`, the existing session supplies its workspace context. Do not use `workspace` to try to relocate an existing session. Workspace selection alone does not impose a security boundary.
+
+## Session ownership (Issue #1)
+
+`list_sessions` reports `owned` and `liveStatus` (`idle` / `running` / `null`). The bridge distinguishes five states:
+
+| State | Meaning | Continue | Release |
+| --- | --- | --- | --- |
+| `owned` | The bridge created/resumed the agent and holds its `AgentHandle` | Yes (not while running) | `release_session` when idle |
+| unowned ledger live | A live agent for a bridge-created ([MCP]) session, but the bridge lost its handle (for example after HMR or the Harness UI loaded it) | Yes, only read-only and only when route + approval policy match | No — `UNOWNED_LIVE_SESSION` |
+| external live | Live but not in the bridge ledger | No — `SESSION_NOT_MANAGED` | No |
+| subagent | `session.header.origin === 'subagent'` | No — `SUBAGENT_NOT_CONTINUABLE` | Only if it is also owned |
+| disk only | Ledger + session file, no live agent | Yes; `resume` creates an owned handle | `{ released: false, reason: "not-live" }` |
+
+Invariants:
+
+- The official disposer is a capability held by the creator. The bridge never disposes a live agent it does not own.
+- An unowned live session is reused **read-only**: no route hooks, no preset changes, no approval rewrites. A requested route/approval that disagrees fails with `CONFIG_CONFLICT`.
+- An omitted live `reasoningEffort` is normalized to the model catalog's `defaultEffort` before comparison.
+- On plugin unload, owned handles are disposed; attached non-owned running work is detached and marked `interrupted`, not cancelled.
+
+See [the design document](design.md#5-会话所有权状态机issue-1) for the full state machine.
 
 ## New-session permissions
 

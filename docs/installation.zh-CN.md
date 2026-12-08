@@ -2,47 +2,50 @@
 
 [English](installation.md) | 简体中文 | [README](../README.zh-CN.md)
 
-本文对应桥接插件 **0.2.4**。当前安全边界见版本维护说明。
+本文对应桥接插件 **0.3.0**，面向 DeepSeek Harness **Web profile**。
 
 ## 环境要求与兼容性
 
-- DeepSeek Harness 桌面端 **0.2.1-rc.2**，已配置可用的供应商／模型和工作区。
-- 从源码构建需要 Node.js **22 或更高版本**、npm 和 Git。
+- 提供 `web` profile 与 CLI（`dsh`）的 DeepSeek Harness。已验证范围为 **`engines.dsh >=0.2.2-rc.1 <0.2.3`**：`0.2.2-rc.1`（离线全套）与 `0.2.2-rc.5`（隔离安装／MCP／Web 资产检查）均实测过。
+- 从源码构建需要 Node.js **22.19 或更高版本**、npm 和 Git。
 - MCP 客户端能够在 Harness 所在的同一台电脑上启动本地 stdio 服务。
 
-项目面向上述 Harness 版本。仓库的[桌面验证记录](desktop-2026-10-18.md)和[权限验证记录](ui-permissions-2026-10-18.md)记载了 Windows 验证；它们属于维护者提供的记录，不保证其他 Harness 版本、平台或 MCP 客户端均兼容。下方配置示例也不代表每个客户端都完成了端到端实测。
+不意味着支持其他 Harness 版本、profile、客户端或操作系统。离线测试固定 `0.2.2-rc.1` 依赖；另在隔离的 `0.2.2-rc.5` 宿主上完成了安装、MCP 检查及真实浏览器下的 `shell.overlay` 工具栏渲染与交互验证，但未验证带真实凭证的模型回合与侧边栏会话菜单实机点击。详见[验证边界](development-plan.md#4-未覆盖项诚实清单)。
 
 ## 从源码构建
 
 ```sh
-git clone https://github.com/FishCityBee/dsh-mcp-bridge.git
-cd dsh-mcp-bridge
+git clone https://github.com/DRAG0NM/dsh-mcp-bridge-web.git
+cd dsh-mcp-bridge-web
 npm ci
 npm run build
 ```
 
-构建产物位于 `dist-package/`。源码包标记为 private，本文不假设存在已发布的 npm 安装包。请把源码和构建目录放在稳定的位置。
+`npm run build` 生成 `dist-package/`。`npm run check` 还会执行类型检查、六套离线测试和 `scripts/verify-dist.mjs`（产物清单、patch、client loader 以及两个 relay 脚本的 `node --check`）。源码包标记为 private，本文不假设存在已发布的 npm 安装包。请把源码和构建目录放在稳定的位置。
 
-## 安装到 Harness
+## 安装到 Web profile
 
-使用 Harness 安装目录自带的 CLI，将 `dist-package/` 加入 desktop profile。以下是 Windows PowerShell 示例，两处路径都需要替换为实际路径：
+使用 Harness CLI 把 `dist-package/` 加入 `web` profile，然后重启 Web 宿主：
 
-```powershell
-& "D:\Program Files\Deepseek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "C:\path\to\dsh-mcp-bridge\dist-package"
+```sh
+dsh plugin --profile web add "/绝对路径/dsh-mcp-bridge-web/dist-package"
+dsh --profile web
 ```
 
-完全退出 Harness，包括托盘进程，再重新打开。右下角应出现桥接工具栏。提交任务前，先选择模型／供应商、默认工作区和新会话权限。
+插件以 `dsh-mcp-bridge-web` 为包名，并在 profile 组合配置中插入 `id: mcp-bridge` 的桥接条目。`id` 为兼容既有设置命名空间而刻意保留；包名是本版的新身份。
 
-首次成功启动后，插件会创建 `$DSH_HOME/harness-mcp-token.txt`。`$DSH_HOME` 默认是 `~/.dsh`；`~` 指运行 Harness 的账号的主目录。MCP 中转脚本应使用相同账号和数据目录，或明确配置为连接目标实例。
+首次成功启动后，插件创建 `$DSH_HOME/harness-mcp-token.txt` 并发布 `$DSH_HOME/mcp-bridge/endpoint.json`。`$DSH_HOME` 默认是 `~/.dsh`。MCP 中转脚本应使用相同账号和数据目录，或明确配置为连接目标实例。
 
 不要打印 token，也不要把它复制到提示词、Issue 或共享配置中。中转脚本会自动读取默认 token 文件。
+
+若安装被 `engines.dsh` 要求拒绝，先核对 Harness 版本；不要手改 profile 绕过。确有需要时，见[升级](#升级)中的精确版本豁免。
 
 ## Claude Code
 
 注册中转脚本，把路径换成它的绝对路径：
 
 ```sh
-claude mcp add --transport stdio --scope user dsh-harness -- node "C:/path/to/dsh-mcp-bridge/dist-package/bin/stdio.mjs"
+claude mcp add --transport stdio --scope user dsh-harness -- node "C:/path/to/dsh-mcp-bridge-web/dist-package/bin/stdio.mjs"
 claude mcp list
 ```
 
@@ -54,7 +57,7 @@ user scope 会让服务在你的多个 Claude Code 项目中可用。可以在 C
 {
   "type": "stdio",
   "command": "node",
-  "args": ["C:/path/to/dsh-mcp-bridge/dist-package/bin/stdio.mjs"],
+  "args": ["C:/path/to/dsh-mcp-bridge-web/dist-package/bin/stdio.mjs"],
   "timeout": 86400000
 }
 ```
@@ -66,7 +69,7 @@ user scope 会让服务在你的多个 Claude Code 项目中可用。可以在 C
 注册同一个 stdio 中转脚本：
 
 ```sh
-codex mcp add dsh-harness -- node "C:/path/to/dsh-mcp-bridge/dist-package/bin/stdio.mjs"
+codex mcp add dsh-harness -- node "C:/path/to/dsh-mcp-bridge-web/dist-package/bin/stdio.mjs"
 codex mcp list
 ```
 
@@ -75,7 +78,7 @@ codex mcp list
 ```toml
 [mcp_servers.dsh-harness]
 command = "node"
-args = ["C:/path/to/dsh-mcp-bridge/dist-package/bin/stdio.mjs"]
+args = ["C:/path/to/dsh-mcp-bridge-web/dist-package/bin/stdio.mjs"]
 startup_timeout_sec = 30
 tool_timeout_sec = 3600
 ```
@@ -88,9 +91,10 @@ Windows 路径使用正斜杠，可以避免 JSON 和 TOML 中的反斜杠转义
 
 ## 不启动模型任务的接入检查
 
-让客户端依次调用 `harness_status`、`list_models` 和 `list_workspaces`，检查：
+让客户端依次调用 `harness_status`、`bridge_doctor`、`list_models` 和 `list_workspaces`，检查：
 
-- 桥接已启用，`startupError` 和 `storageError` 为空／null。
+- `harness_status.enabled` 为 true，`startupError`／`storageError` 为空／null。
+- `bridge_doctor.status` 为 `ok`（或在全新 home 中仅有“模型目录为空”等预期 `warn`）。
 - 供应商、模型和工作区符合预期。
 - `newSessionPermission` 和 `harnessDefaultPermission` 符合预期。
 
@@ -98,14 +102,24 @@ Windows 路径使用正斜杠，可以避免 JSON 和 TOML 中的反斜杠转义
 
 ## 升级
 
-从 0.2.2 升级时，应先停止旧插件，再载入修复版本：旧版待删除执行器存在风险。0.2.4 只读报告旧待删除记录，不执行、不改写。请阅读[升级边界](troubleshooting.zh-CN.md#清理限制与待删除队列)。
-
 1. 等待活动任务结束，或明确取消后检查状态。
 2. 备份重要 Harness 数据，并记录当前可用的插件版本。
-3. 重建或替换已安装目录前，完全退出 Harness 并断开客户端连接。
-4. 更新源码、安装锁定依赖并重新构建。产物路径改变时，同步更新 Harness 安装位置和 MCP 客户端路径。
-5. 重启 Harness、重连客户端，并重复上述状态检查。
+3. 替换已安装目录前，停止 Web 宿主并断开客户端连接。
+4. 更新源码、安装锁定依赖并重新构建；产物路径改变时重新 `add`。
+5. 重启 `dsh web`、重连客户端，并重复上述状态检查。
 
-**插件与整个中转脚本 `bin/` 目录必须一起更新。** 0.2.4 使用 `tls-pinned-v3`，不会降级兼容旧明文或 PSK 握手。不能只复制 `stdio.mjs`，因为它还导入 `pipe-tls.mjs`。
+**插件与整个中转脚本 `bin/` 目录必须一起更新。** 0.3.0 使用 `tls-pinned-v3`，不会降级兼容旧明文或 PSK 握手。不能只复制 `stdio.mjs`，因为它还导入 `pipe-tls.mjs`。
+
+### 版本要求与豁免
+
+DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断（仅当它缺失时才看 `@deepseek-ai/dsh-*` peers）。不满足时，插件管理器会拒绝安装；CLI 安装的插件会在 profile 启动时被禁用，直到授予豁免。
+
+当前范围 `>=0.2.2-rc.1 <0.2.3` 接受 `0.2.2-rc.1` 到 `0.2.2-rc.N`（rc.1 与 rc.5 已实测）。如确有需要运行范围外版本，可使用精确成对豁免：
+
+```sh
+dsh plugin --profile web allow-version dsh-mcp-bridge-web@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
+```
+
+豁免写入 profile 的 `compatibility.json`，每对插件／运行时版本都要重新授予。能更新支持范围时，优先更新范围而不是授予豁免。
 
 为排除连接问题而修改安全设置前，请先阅读[配置与权限](configuration.zh-CN.md)和[排障指南](troubleshooting.zh-CN.md)。

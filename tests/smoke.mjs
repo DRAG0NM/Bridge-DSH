@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { Context, Service } from '@deepseek-ai/cordis'
 import { ApprovalService } from '@deepseek-ai/dsh-user-approval'
+import { PermissionPresetService } from '@deepseek-ai/dsh-permission-presets'
+import { modelSelectionProjectionDefinition } from '@deepseek-ai/dsh-agent'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const home = await mkdtemp(join(tmpdir(), 'dmb-home-'))
@@ -57,11 +61,28 @@ const cancelled = []
 // Faithful offline seams: persisted request headers, actual official approval
 // decisions, cancellation, and turn/end are independent from whenIdle.
 const knownSessions = new Map()
-const approval = Object.create(ApprovalService.prototype)
-Object.defineProperty(approval, 'ctx', { value: { waterfall(_target, _name, req) {
-  return new Promise(resolve => setTimeout(() => resolve('allowed-once'), req.fixtureDelay ?? 100))
-} } })
-approval.config = { policy: 'ask' }
+// 0.2.2-rc.1 registers each service's durable projection handle in
+// [Service.init], so both run on a real Cordis context instead of a stub.
+const services = new Context()
+services.provide('systemPrompt', { context() {}, getContextOrder() { return 0 } })
+const shell = { sandboxMode: 'workspace-write' }
+services.provide('shell', shell)
+services.provide('agents', { list: () => [] })
+new SessionProjectionRegistry(services)
+const approval = new ApprovalService(services, { policy: 'ask' })
+await approval[Service.init]()
+services.on('approval/request', req => new Promise(resolve => setTimeout(() => resolve('allowed-once'), req.fixtureDelay ?? 100)))
+const permissionPresets = new PermissionPresetService(services, {
+  presets: {
+    'read-only': { sandbox: 'read-only', approval: 'ask', name: 'read-only', description: 'Fixture: view without writes' },
+    'workspace-write': { sandbox: 'workspace-write', approval: 'ask', name: 'workspace-write', description: 'Fixture: write inside the workspace' },
+    'danger-full-access': { sandbox: 'danger-full-access', approval: 'never', name: 'danger-full-access', description: 'Fixture: full access without prompts' },
+  },
+  defaultPreset: { get: () => 'workspace-write' },
+})
+await permissionPresets[Service.init]()
+/** Fold one Session log with the official `modelSelection` projection (same unit AgentModel reads). */
+const modelState = events => events.reduce((state, event) => modelSelectionProjectionDefinition.apply(state, event), modelSelectionProjectionDefinition.init())
 const waterfall = (table, name, payload, terminal) => {
   const list = table[name] ?? []
   const run = i => list[i] ? (name === 'system-prompt/assemble' ? list[i](payload, {}, () => run(i + 1)) : list[i](payload, () => run(i + 1))) : terminal()
@@ -74,7 +95,7 @@ function fakeAgent(sessionId, cwd, options) {
     id: sessionId, status: 'idle',
     ctx: { on(name, fn, opts) { const list = hooks[name] ??= []; opts?.prepend ? list.unshift(fn) : list.push(fn); return () => { const i = list.indexOf(fn); if (i >= 0) list.splice(i, 1) } } },
     session: {
-      header: { id: sessionId, cwd }, deriveMessages: () => [...messages], snapshotEvents: (from = 0) => events.slice(from),
+      header: { id: sessionId, cwd }, inheritedEventCount: 0, deriveMessages: () => [...messages], snapshotEvents: (from = 0) => events.slice(from),
       get seq() { return events.length }, eventAt: seq => events[seq],
       append(type, data) { const event = { type, seq: events.length, data }; events.push(event); return event },
       requestHeader: () => events.findLast(e => e.type === 'request/header')?.data.header,
@@ -89,9 +110,12 @@ function fakeAgent(sessionId, cwd, options) {
       idle = (async () => {
         let reason = { kind: 'completed' }
         try {
-          await waterfall(hooks, 'system-prompt/assemble', {}, () => Promise.resolve({ variables: {} }))
-          const route = await waterfall(hooks, 'agent/request', { agent }, () => Promise.resolve(agent.session.requestHeader()?.config ?? options.agentOptions))
+          const selection = agent.model.current()
+          const assembly = await waterfall(hooks, 'system-prompt/assemble', {}, () => Promise.resolve({ variables: {} }))
+          await waterfall(hooks, 'agent/pre-step', { agent, messages: [message], turn: t, step: 1, signal: controller.signal, modelSelection: selection }, () => Promise.resolve({ kind: 'enter', messages: [message], assembly }))
+          if (controller.signal.aborted) throw controller.signal.reason
           agent.session.append('step/start', { turn: t, step: 1 })
+          const route = await waterfall(hooks, 'agent/request', { agent, turn: t, step: 1, signal: controller.signal }, () => Promise.resolve(selection ?? options.agentOptions))
           agent.session.append('request/header', { header: { config: route }, reason: 'change' })
           const stream = waterfall(listeners, 'llm/stream', { ...route, sessionId, signal: controller.signal }, () => (async function* () { yield {} })())
           for await (const _chunk of stream) {}
@@ -109,6 +133,21 @@ function fakeAgent(sessionId, cwd, options) {
     whenIdle: () => idle,
     cancel(cause) { if (cause?.kind === 'user') cancelled.push(sessionId); controller.abort(cause) },
   }
+  // 0.2.2-rc.1 AgentModel: current() = pending ?? lastUsed ?? AgentOptions route,
+  // select() appends a durable model/selection unless it already matches.
+  agent.model = {
+    current() {
+      const state = modelState(events), recorded = state.pending ?? state.lastUsed
+      if (recorded !== null) return { ...recorded }
+      const { provider, model: name, reasoningEffort } = options.agentOptions ?? options
+      return provider && name ? { provider, model: name, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) } : undefined
+    },
+    select(selection) {
+      const state = modelState(events), recorded = state.pending ?? state.lastUsed
+      if (recorded !== null && recorded.provider === selection.provider && recorded.model === selection.model && recorded.reasoningEffort === selection.reasoningEffort) return
+      agent.session.append('model/selection', { provider: selection.provider, model: selection.model, ...(selection.reasoningEffort === undefined ? {} : { reasoningEffort: selection.reasoningEffort }) })
+    },
+  }
   knownSessions.set(sessionId, agent)
   return agent
 }
@@ -118,7 +157,10 @@ const ctx = {
   effect(fn) { const d = fn(); if (typeof d === 'function') disposers.push(d) },
   get(name) { return this[name] },
   hmr,
+  shell,
   approval,
+  permissionPresets,
+  sessionProjections: services.get('sessionProjections'),
   sessionPersistence: { root: join(home, 'sessions'), async stat(id) { const agent = knownSessions.get(id) ?? ctx.agents.live.get(id); return agent || workspace.sessionIds.includes(id) ? { header: { id, cwd: workdir }, revision: String(agent?.session?.seq ?? 0) } : undefined } },
   on(name, fn) { (listeners[name] ??= []).push(fn) },
   settings: {
@@ -140,6 +182,7 @@ const ctx = {
   agents: {
     live: new Map(),
     get(id) { return this.live.get(String(id)) },
+    list() { return [...this.live.values()] },
     async create(options) {
       const agent = fakeAgent(options.sessionId, options.meta.cwd, options)
       await options.setup?.(agent.ctx, agent)
@@ -194,13 +237,16 @@ const exists = path => stat(path).then(() => true, () => false)
 
 const listed = (await client.listTools()).tools
 const tools = listed.map(t => t.name).sort()
-check('tools listed', tools.length === 12 && tools.includes('wait_task') && tools.includes('list_tasks'), tools)
+check('tools listed', tools.length === 14 && tools.includes('wait_task') && tools.includes('list_tasks') && tools.includes('release_session') && tools.includes('bridge_doctor'), tools)
 const runParams = Object.keys(listed.find(t => t.name === 'run_task').inputSchema.properties)
 check('run_task has no cwd parameter', !runParams.includes('cwd'), runParams)
 
 // ---- models & workspaces ---------------------------------------------------------
 let r = await call('harness_status')
 check('status single mode', r.body.mode === 'single' && r.body.model.model === 'flash', r)
+r = await call('bridge_doctor')
+check('bridge_doctor reports healthy diagnostics without token leakage',
+  !r.isError && r.body.status === 'ok' && r.body.storage?.rootValid === true && r.body.transport?.tokenPresent === true && !JSON.stringify(r.body).includes('smoke-only-token'), r)
 r = await call('list_models')
 check('single mode lists only locked model', r.body.models.length === 1 && r.body.locked, r)
 

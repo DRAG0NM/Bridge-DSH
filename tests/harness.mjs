@@ -4,12 +4,23 @@ import {mkdtemp,mkdir,readFile,writeFile,stat} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
+import {Context,Service} from '@deepseek-ai/cordis'
 import {ApprovalService} from '@deepseek-ai/dsh-user-approval'
 import {PermissionPresetService} from '@deepseek-ai/dsh-permission-presets'
+import {modelSelectionProjectionDefinition} from '@deepseek-ai/dsh-agent'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 export const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export const gate=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve}}
+/** Fold one Session log with the official `modelSelection` projection (same unit AgentModel reads). */
+const modelState=events=>events.reduce((state,event)=>modelSelectionProjectionDefinition.apply(state,event),modelSelectionProjectionDefinition.init())
+/** Fresh per fixture: tests mutate the table (for example deleting a preset). */
+const presetTable=()=>({
+ 'read-only':{sandbox:'read-only',approval:'ask',name:'read-only',description:'Fixture: view without writes'},
+ 'workspace-write':{sandbox:'workspace-write',approval:'ask',name:'workspace-write',description:'Fixture: write inside the workspace'},
+ 'danger-full-access':{sandbox:'danger-full-access',approval:'never',name:'danger-full-access',description:'Fixture: full access without prompts'},
+})
 export async function fixture(seed) {
  const home=await mkdtemp(join(tmpdir(),'dmb-regression-'))
  const ws=join(home,'workspace');await mkdir(ws)
@@ -24,34 +35,61 @@ export async function fixture(seed) {
  const archived=[]
  const register=(table,name,fn,options)=>{const list=table.get(name)??[];options?.prepend?list.unshift(fn):list.push(fn);table.set(name,list);return ()=>{const i=list.indexOf(fn);if(i>=0)list.splice(i,1)}}
  const waterfall=(table,name,payload,terminal)=>{const list=table.get(name)??[];const run=i=>list[i]?(name==='system-prompt/assemble'?list[i](payload,{},()=>run(i+1)):list[i](payload,()=>run(i+1))):terminal();return run(0)}
- const f={home,ws,values,config,requests,sent,logs,live,saved,workspace,archived,archiveCalls:[],archiveRefusals:new Set(),createGate:null,resumeGate:null,answer:'allowed-once',asked:0}
- const approval=Object.create(ApprovalService.prototype)
- Object.defineProperty(approval,'ctx',{value:{waterfall(_target,_name,_req,next){f.asked++;return typeof f.answer==='function'?f.answer(_req,next):Promise.resolve(f.answer)}}})
- approval.config={policy:'ask'}
+ const f={home,ws,values,config,requests,sent,logs,live,saved,workspace,archived,archiveCalls:[],archiveRefusals:new Set(),createGate:null,resumeGate:null,answer:'allowed-once',asked:0,cancels:[],defaultPermission:'workspace-write'}
+ // 0.2.2-rc.1 registers each service's durable projection handle in [Service.init],
+ // so the fixture builds both services on a real Cordis context instead of
+ // Object.create(prototype) with a hand-written ctx.
+ const services=new Context()
+ services.provide('systemPrompt',{context(){},getContextOrder(){return 0}})
+ const shell={sandboxMode:'workspace-write'}
+ services.provide('shell',shell)
+ services.provide('agents',{list:()=>[]})
+ new SessionProjectionRegistry(services)
+ const approval=new ApprovalService(services,{policy:'ask'})
+ await approval[Service.init]()
+ services.on('approval/request',(request,next)=>{f.asked++;return typeof f.answer==='function'?f.answer(request,next):Promise.resolve(f.answer)})
+ const permissionPresets=new PermissionPresetService(services,{presets:presetTable(),defaultPreset:{get:()=>f.defaultPermission}})
+ await permissionPresets[Service.init]()
  const fileFor=id=>join(home,'sessions','fixture',id,'session.v4.jsonl')
- f.sessionFile=async(id,{mcp=false}={})=>{
+ f.sessionFile=async(id,{mcp=false,origin}={})=>{
   await mkdir(join(home,'sessions','fixture',id),{recursive:true})
-  await writeFile(fileFor(id),JSON.stringify({type:'session/start',data:{id,cwd:ws}})+'\n')
+  await writeFile(fileFor(id),JSON.stringify({type:'session/start',data:{id,cwd:ws,...(origin?{origin}:{})}})+'\n')
   if(!workspace.sessionIds.includes(id))workspace.sessionIds.push(id)
   if(mcp){const file=join(home,'mcp-bridge','sessions.json');await mkdir(join(home,'mcp-bridge'),{recursive:true});let ledger={};try{ledger=JSON.parse(await readFile(file,'utf8'))}catch{}ledger[id]={title:'fixture',createdAt:1};await writeFile(file,JSON.stringify(ledger))}
   return fileFor(id)
  }
- f.agent=(id,options={},events=[],messages=[])=>{
+ f.agent=(id,options={},events=[],messages=[],meta={})=>{
   let idle=Promise.resolve(),control=new AbortController(),turn=events.filter(e=>e.type==='turn/start').length
   const scoped=new Map()
-  const session={header:{id,cwd:ws},get seq(){return events.length},eventAt:i=>events[i],snapshotEvents:(from=0)=>events.slice(from),deriveMessages:()=>[...messages],requestHeader:()=>events.findLast(e=>e.type==='request/header')?.data.header,append(type,data){const e={type,data,seq:events.length};events.push(e);return e}}
-  const agent={id,session,options,status:'idle',ctx:{on:(name,fn,opts)=>register(scoped,name,fn,opts)},inject(message){messages.push(message)},cancel(cause){control.abort(cause)},whenIdle:()=>idle,
+  const session={header:{id,cwd:ws,...(meta.origin?{origin:meta.origin}:{})},inheritedEventCount:0,get seq(){return events.length},eventAt:i=>events[i],snapshotEvents:(from=0)=>events.slice(from),deriveMessages:()=>[...messages],requestHeader:()=>events.findLast(e=>e.type==='request/header')?.data.header,append(type,data){const e={type,data,seq:events.length};events.push(e);return e}}
+  // 0.2.2-rc.1 AgentModel: current() = pending ?? lastUsed ?? AgentOptions route,
+  // select() appends a durable model/selection unless it already matches.
+  const model={
+   current(){
+    const state=modelState(events),recorded=state.pending??state.lastUsed
+    if(recorded!==null)return {...recorded}
+    const {provider,model:name,reasoningEffort}=options??{}
+    return provider&&name?{provider,model:name,...(reasoningEffort===undefined?{}:{reasoningEffort})}:undefined
+   },
+   select(selection){
+    const state=modelState(events),recorded=state.pending??state.lastUsed
+    if(recorded!==null&&recorded.provider===selection.provider&&recorded.model===selection.model&&recorded.reasoningEffort===selection.reasoningEffort)return
+    session.append('model/selection',{provider:selection.provider,model:selection.model,...(selection.reasoningEffort===undefined?{}:{reasoningEffort:selection.reasoningEffort})})
+   },
+  }
+  const agent={id,session,options,model,status:'idle',ctx:{on:(name,fn,opts)=>register(scoped,name,fn,opts)},inject(message){messages.push(message)},cancel(cause){f.cancels.push({id,cause});control.abort(cause)},whenIdle:()=>idle,
    followup(message){
     sent.push({id,text:message.content[0].text});messages.push(message);control=new AbortController();agent.status='running';const t=++turn;session.append('turn/start',{turn:t});session.append('agent/inbox/spliced',{removedCount:1,inserted:[]})
     idle=(async()=>{
      let reason={kind:'completed'}
      try{
       const text=message.content[0].text
+      const selection=agent.model.current()
       const assembly=await waterfall(scoped,'system-prompt/assemble',{},()=>Promise.resolve({variables:{}}))
-      await waterfall(scoped,'agent/pre-step',{agent,messages:[message],signal:control.signal,step:1},()=>Promise.resolve({kind:'enter',messages:[message],assembly}))
+      await waterfall(scoped,'agent/pre-step',{agent,messages:[message],turn:t,step:1,signal:control.signal,modelSelection:selection},()=>Promise.resolve({kind:'enter',messages:[message],assembly}))
       if(control.signal.aborted)throw control.signal.reason
       session.append('step/start',{turn:t,step:1})
-      const route=await waterfall(scoped,'agent/request',{agent,turn:t,step:1,signal:control.signal},()=>Promise.resolve(session.requestHeader()?.config??options))
+      const route=await waterfall(scoped,'agent/request',{agent,turn:t,step:1,signal:control.signal},()=>Promise.resolve(selection??options))
       session.append('request/header',{header:{config:route},reason:'change'})
       const request={...route,sessionId:id,signal:control.signal,messages:[message]}
       const stream=waterfall(handlers,'llm/stream',request,()=>{requests.push({...route,id,text});return (async function*(){yield {type:'fixture'}})()})
@@ -75,26 +113,19 @@ export async function fixture(seed) {
   llm:{listProviders:()=>[{id:'p',name:'P'},{id:'q',name:'Q'}],listModels:async p=>p==='p'?[{id:'a',name:'A'},{id:'b',name:'B'}]:[{id:'c',name:'C'}],resolveModelInfo:async()=>({reasoning:{efforts:[{id:'low',name:'Low'},{id:'high',name:'High'}],defaultEffort:'low'}})},
   agentDefaultModel:{currentSelection:()=>({provider:'p',model:'a'})},agentPresets:{resolve:async()=>({id:'standard'}),mount:async()=>{}},
   sessionPersistence:{root:join(home,'sessions'),async stat(id){try{const file=fileFor(id),s=await stat(file),header=JSON.parse((await readFile(file,'utf8')).split('\n')[0]).data;if(header.id!==id)return undefined;return {header,revision:`${s.size}:${s.mtimeMs}`}}catch(e){if(e.code==='ENOENT')return undefined;throw e}}},
-  agents:{get:id=>live.get(id),async create(opts){if(f.createGate)await f.createGate.promise;const agent=f.agent(opts.sessionId,opts.agentOptions);await opts.setup?.(agent.ctx,agent);await f.sessionFile(opts.sessionId);live.set(opts.sessionId,agent);return {agent,async dispose(){agent.cancel({kind:'disposed'});await agent.whenIdle();live.delete(opts.sessionId)}}},async resume(opts){if(f.resumeGate)await f.resumeGate.promise;const stored=saved.get(opts.resumeSessionId)??{};const agent=f.agent(opts.resumeSessionId,opts.agentOptions,stored.events,stored.messages);await opts.setup?.(agent.ctx,agent);live.set(opts.resumeSessionId,agent);return {agent,async dispose(){agent.cancel({kind:'disposed'});await agent.whenIdle();live.delete(opts.resumeSessionId)}}}},
+  agents:{get:id=>live.get(id),list:()=>[...live.values()],async create(opts){if(f.createGate)await f.createGate.promise;const agent=f.agent(opts.sessionId,opts.agentOptions);await opts.setup?.(agent.ctx,agent);await f.sessionFile(opts.sessionId);live.set(opts.sessionId,agent);return {agent,async dispose(){agent.cancel({kind:'disposed'});await agent.whenIdle();live.delete(opts.sessionId)}}},async resume(opts){if(f.resumeGate)await f.resumeGate.promise;const stored=saved.get(opts.resumeSessionId)??{};const agent=f.agent(opts.resumeSessionId,opts.agentOptions,stored.events,stored.messages);await opts.setup?.(agent.ctx,agent);live.set(opts.resumeSessionId,agent);return {agent,async dispose(){agent.cancel({kind:'disposed'});await agent.whenIdle();live.delete(opts.resumeSessionId)}}}},
   workspaceRegistry:{list:()=>[workspace],get:()=>workspace,resolveByPath:async()=>workspace,archivedSessionIds:archived,pinnedSessionIds:[],async archiveSession(id,options={}){f.archiveCalls.push({id,options});if(f.archiveRefusals.has(id))throw new Error('WORKSPACE_ACTIVE_SESSION');if(!archived.includes(id))archived.push(id);if(options.stopActivity===true)live.get(id)?.cancel({kind:'user'})},async unarchiveSession(id){const i=archived.indexOf(id);if(i>=0)archived.splice(i,1)},async unpinSession(){}}
  }
  f.ctx=ctx
- // Use the official preset implementation and canonical event setters. Only
- // its projection storage is a fixture; no synthetic permission outcome cache.
- ctx.shell={sandboxMode:'workspace-write'}
- ctx.sessionProjections={stateOf(session){return session.snapshotEvents().reduce((s,e)=>{
-  if(e.type==='permission/preset')s.preset=e.data.preset
-  if(e.type==='sandbox/mode')s.sandbox=e.data.mode
-  if(e.type==='approval/policy')s.approval=e.data.policy
-  if(e.type==='session/end-seed')s.seeded=true
-  return s
- },{preset:null,sandbox:null,approval:null,seeded:false})}}
- const permissionPresets=Object.create(PermissionPresetService.prototype)
- Object.defineProperty(permissionPresets,'ctx',{value:ctx})
- permissionPresets.presets=Object.fromEntries(['read-only','workspace-write','danger-full-access'].map(mode=>[mode,{sandbox:mode,approval:mode==='danger-full-access'?'never':'ask'}]))
- f.defaultPermission='workspace-write'
- permissionPresets.defaultSettings=()=>({defaultPreset:f.defaultPermission})
+ // Use the real installed services; their durable projection handles are
+ // registered by [Service.init] on the Cordis context above.
+ ctx.shell=shell
+ ctx.sessionProjections=services.get('sessionProjections')
+ ctx.approval=approval
  ctx.permissionPresets=permissionPresets
+ f.services=services
+ // Let a test unload the plugin exactly once and inspect what the unload did.
+ f.disposePlugin=async()=>{for(const dispose of disposers.splice(0).reverse())await dispose()}
  const create=ctx.agents.create
  ctx.agents.create=async opts=>create({...opts,setup:async(agentCtx,agent)=>{permissionPresets.pinInitialPermission(agent.session);await opts.setup?.(agentCtx,agent)}})
  await seed?.(f)

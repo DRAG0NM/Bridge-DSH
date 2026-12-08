@@ -6,6 +6,8 @@ import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {build} from 'esbuild'
 import {ApprovalService,setApprovalPolicy} from '@deepseek-ai/dsh-user-approval'
+import {Context,Service} from '@deepseek-ai/cordis'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import {gate,sleep} from './harness.mjs'
 const root=await mkdtemp(join(tmpdir(),'dmb-units-'))
 async function load(name){const file=join(root,name.replaceAll('/','-')+'.mjs');await build({entryPoints:[`src/${name}.ts`],outfile:file,bundle:true,platform:'node',format:'esm',logLevel:'silent'});return import(pathToFileURL(file))}
@@ -38,8 +40,15 @@ await test('read started during save cannot overwrite acknowledged settings',asy
  const read=gate(),write=gate();let calls=0,visible;const s=new SettingsSync({read:()=>++calls===1?Promise.resolve({model:'a'}):read.promise,write:()=>write.promise,publish:v=>visible=v});await s.load();const saving=s.save({model:'b'}),loading=s.load();write.resolve({model:'b'});await saving;read.resolve({model:'a'});await loading;assert.equal(visible.model,'b')
 })
 await test('official approval outcomes: allow once, reject, ask, cancel and no persistent grant',async()=>{
- const events=[];const session={get seq(){return events.length},eventAt:i=>events[i],append(type,data){events.push({type,data})}};session.append('turn/start',{turn:1})
- let calls=0,outcome='allowed-once';const service=Object.create(ApprovalService.prototype);Object.defineProperty(service,'ctx',{value:{waterfall(){calls++;return typeof outcome==='function'?outcome():Promise.resolve(outcome)}}});service.config={policy:'ask'}
+ // 0.2.2-rc.1 registers the approval projection handle in [Service.init].
+ const services=new Context()
+ services.provide('systemPrompt',{context(){},getContextOrder(){return 0}})
+ new SessionProjectionRegistry(services)
+ const service=new ApprovalService(services,{policy:'ask'})
+ await service[Service.init]()
+ const events=[];const session={header:{id:'units-approval',cwd:root},inheritedEventCount:0,get seq(){return events.length},eventAt:i=>events[i],snapshotEvents:(from=0)=>events.slice(from),append(type,data){events.push({type,data,seq:events.length})}};session.append('turn/start',{turn:1})
+ let calls=0,outcome='allowed-once'
+ services.on('approval/request',()=>{calls++;return typeof outcome==='function'?outcome():Promise.resolve(outcome)})
  const req={agent:{session},toolName:'write',reason:'same fixture scope'}
  assert.equal(await service.request(req),'allowed-once');assert.equal(await service.request(req),'allowed-once');assert.equal(calls,2)
  assert.equal(await service.request({...req,toolName:'write-outside'}),'allowed-once');assert.equal(calls,3)

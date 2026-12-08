@@ -23,6 +23,13 @@ export interface RequestedSelection { provider?: string; model?: string; reasoni
 export const configVersion = (settings: SelectionSettings) => `v2-${createHash('sha256').update(JSON.stringify(settings)).digest('hex').slice(0, 16)}`
 export const sameSelection = (a: Selection, b: Selection) => a.provider === b.provider && a.model === b.model && a.reasoningEffort === b.reasoningEffort
 
+/** Normalize omitted route effort only for comparing an existing live agent. */
+export function normalizeLiveSelection(selection: Selection, catalog: Catalog): Selection {
+  if (selection.reasoningEffort !== undefined) return selection
+  const model = catalog.groups.find(g => g.id === selection.provider)?.models.find(m => m.id === selection.model)
+  return { ...selection, ...(model?.reasoning?.defaultEffort === undefined ? {} : { reasoningEffort: model.reasoning.defaultEffort }) }
+}
+
 export function select(settings: SelectionSettings, requested: RequestedSelection, catalog: Catalog): Selection {
   if (!settings.enabled) throw new Error('CONFIG_CONFLICT: MCP 已关闭')
   const single = settings.mode === 'single'

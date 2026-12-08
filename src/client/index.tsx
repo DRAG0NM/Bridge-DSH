@@ -11,6 +11,11 @@
  * the `command` / `commandResult` mailbox fields, so no port is opened.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
+import type { UseMenuOpenState } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { IconTrashOutlineRegular, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect, useRef, useState } from 'react'
 import { STYLE } from './style.ts'
@@ -86,10 +91,11 @@ function createStore<T>(initial: T) {
   }
 }
 
-function unwrap<T>(result: any): T {
+function unwrap<T>(result: unknown): T {
   if (result && typeof result === 'object' && 'ok' in result) {
-    if (result.ok) return result.value as T
-    throw new Error(result.error?.message ?? String(result.error?.code ?? 'remote error'))
+    const envelope = result as { ok: boolean; value?: T; error?: { message?: string; code?: string } }
+    if (envelope.ok) return envelope.value as T
+    throw new Error(envelope.error?.message ?? String(envelope.error?.code ?? 'remote error'))
   }
   return result as T
 }
@@ -107,7 +113,7 @@ export const name = 'mcp-bridge-toolbar'
 export const inject = ['slots', 'remote', 'remote.session', 'remote.settings', 'remote.permissionPresets']
 
 export function apply(ctx: Context): void {
-  const c = ctx as any
+  const { slots, remote } = ctx
   const store = createStore<BridgeState>({ catalog: null, permissions: null, settings: null, error: null, saving: false })
   const pending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
 
@@ -123,7 +129,7 @@ export function apply(ctx: Context): void {
 
   const loadCatalog = async () => {
     try {
-      store.update({ catalog: unwrap<Catalog>(await c.remote.session.modelCatalog()) })
+      store.update({ catalog: unwrap<Catalog>(await remote.session.modelCatalog()) })
     } catch (error) {
       store.update({ error: `模型列表加载失败：${message(error)}` })
     }
@@ -132,7 +138,7 @@ export function apply(ctx: Context): void {
   const loadPermissions = async () => {
     const ticket = ++permissionLoad
     try {
-      const permissions = unwrap<NonNullable<BridgeState['permissions']>>(await c.remote.permissionPresets.catalog())
+      const permissions = unwrap<NonNullable<BridgeState['permissions']>>(await remote.permissionPresets.catalog())
       if (ticket === permissionLoad) store.update({ permissions })
     } catch (error) {
       if (ticket === permissionLoad) store.update({ error: `权限预设读取失败：${message(error)}` })
@@ -140,14 +146,14 @@ export function apply(ctx: Context): void {
   }
   const sync = new SettingsSync<Settings>({
     async read() {
-      const described = unwrap<{ namespaces: { ns: string; value: Settings }[] }>(await c.remote.settings.describe())
+      const described = unwrap<{ namespaces: { ns: string; value: Settings }[] }>(await remote.settings.describe())
       const view = described.namespaces.find(n => n.ns === NS)
       if (!view) throw new Error('Harness 未加载 mcp-bridge 插件配置')
       settleCommands(view.value)
       return view.value
     },
     async write(patch) {
-      const view = unwrap<{ value: Settings }>(await c.remote.settings.update(NS, patch, undefined))
+      const view = unwrap<{ value: Settings }>(await remote.settings.update(NS, patch, undefined))
       settleCommands(view.value)
       return view.value
     },
@@ -169,7 +175,7 @@ export function apply(ctx: Context): void {
         else void loadSettings()
       }, 1_000)
       const payload = JSON.stringify({ ...command, id, at: Date.now() })
-      Promise.resolve(c.remote.settings.update(NS, { command: payload }, undefined)).then(unwrap).catch((error: unknown) => {
+      Promise.resolve(remote.settings.update(NS, { command: payload }, undefined)).then(unwrap).catch((error: unknown) => {
         pending.delete(id)
         clearTimeout(timer)
         reject(new Error(`发送失败：${message(error)}`))
@@ -187,12 +193,12 @@ export function apply(ctx: Context): void {
   void loadCatalog()
   void loadPermissions()
   void loadSettings()
-  for (const event of ['llm/adapters-updated', 'credentials/record-updated', 'credentials/reference-updated']) {
-    c.remote.$on(event, () => { void loadCatalog() })
+  for (const event of ['llm/adapters-updated', 'credentials/record-updated', 'credentials/reference-updated'] as const) {
+    remote.$on(event, () => { void loadCatalog() })
   }
-  c.remote.$on('settings/document-updated', () => { void loadSettings(); void loadCatalog(); void loadPermissions() })
-  c.remote.$on('permission-presets/catalog-changed', () => { void loadPermissions() })
-  ctx.on('connection/reset' as any, () => { void loadCatalog(); void loadSettings(); void loadPermissions() })
+  remote.$on('settings/document-updated', () => { void loadSettings(); void loadCatalog(); void loadPermissions() })
+  remote.$on('permission-presets/catalog-changed', () => { void loadPermissions() })
+  ctx.on('connection/reset', () => { void loadCatalog(); void loadSettings(); void loadPermissions() })
 
   ctx.effect(() => {
     const tag = document.createElement('style')
@@ -206,14 +212,14 @@ export function apply(ctx: Context): void {
     }
   }, 'mcp-bridge: toolbar style')
 
-  c.slots.inject('shell.overlay', () => c.slots.register({
+  slots.inject('shell.overlay', () => slots.register({
     name: 'shell.overlay',
     id: 'mcp-bridge.toolbar',
     order: 100,
     inject: () => ({ hooks: { bridge: store }, save, sendCommand, reload: () => { void loadCatalog(); void loadSettings(); void loadPermissions() } }),
   }, Toolbar))
 
-  c.slots.inject('sidebar.workspaces.session.menu.item', () => c.slots.register({
+  slots.inject('sidebar.workspaces.session.menu.item', () => slots.register({
     name: 'sidebar.workspaces.session.menu.item',
     id: 'mcp-bridge.delete-session',
     order: 420,
@@ -226,7 +232,7 @@ export function apply(ctx: Context): void {
 interface DeleteMenuProps {
   sessionId: string
   displayTitle: string
-  useMenuOpenState: () => [boolean, (open: boolean) => void]
+  useMenuOpenState: UseMenuOpenState
   sendCommand: SendCommand
 }
 

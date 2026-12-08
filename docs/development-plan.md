@@ -1,0 +1,155 @@
+# 开发与演进计划：0.2.4 Desktop → 0.3.0 Web
+
+本文记录 `dsh-mcp-bridge-web` 从上游 Desktop 版移植到 Web 版的阶段、实测结果、兼容矩阵与未覆盖项。只写实际跑过的结果；未跑过的路径明确标为“未覆盖”。
+
+- 当前版本：`0.3.0`（Web profile 版）
+- 目标 Harness：`engines.dsh >=0.2.2-rc.1 <0.2.3`
+- 上游：`FishCityBee/dsh-mcp-bridge` 0.2.4（Desktop profile），MIT
+- 记录时间：2026-12-08
+
+---
+
+## 1. 起点与目标
+
+上游 0.2.4 已经具备任务执行、会话归档、审批/权限约束与 TLS-pinned 管道，但安装/验证流程面向 **desktop 0.2.1-rc.2**：`package.json` 仍叫 `dsh-mcp-bridge`、版本 0.2.4，`build.mjs` 硬编码版本与 `engines.dsh=0.2.2-rc.1`，文档以 desktop profile 为主，且 `@deepseek-ai/dsh-plugin-manager` 的 `engines.dsh` 校验会拒绝本机 `0.2.2-rc.5`。
+
+0.3.0 的目标：
+
+1. 包身份、版本、引擎约束单一来源，安装到 Web profile。
+2. 会话所有权语义（Issue #1）明确：owned / unowned-ledger-live / external / subagent / disk-only，可释放 owned 空闲会话。
+3. 测试夹具迁移到 `0.2.2-rc.1` 真实服务契约，补齐 Issue #1 回归矩阵。
+4. 客户端插槽使用官方类型校验，清掉盲目 `any`。
+5. 产物校验、`npm run check` 门禁与 CI。
+6. 在自己的文档里诚实标注验证边界，不把计划写成事实。
+
+---
+
+## 2. 阶段与实测结果
+
+### Wave 1A：恢复离线测试基线（已完成）
+
+问题：上游测试夹具仍按 0.2.1-rc.2 构造，在 0.2.2-rc.1 下：
+
+- `ApprovalService` / `PermissionPresetService` 通过 `Object.create(prototype)` 绕过 `[Service.init]`，投影句柄未注册 → `Cannot read properties of undefined (reading 'stateOf')`；
+- 假 agent 没有 `model`，而源码已改用 `agent.model.select()`；
+- `regression` 第 25 例在 resume 异常路径永久等待 `started`。
+
+处理：夹具改用真实 Cordis `Context` + `SessionProjectionRegistry` + 两个官方服务；假 agent 补 `model.current/select`（用官方 `modelSelectionProjectionDefinition` 折叠）与 `agent/pre-step.modelSelection`；resume 包装改为 `finally` 释放 `started`。
+
+结果：`typecheck`/`build` 通过；smoke 33/33、units 10/10、regression 38/38、pipe 8/8、recheck 16/16、maintenance 20/20。
+
+### Wave 1B：Issue #1 核心代码（由协调侧完成）
+
+`src/index.ts` / `src/selection.ts` 增加：
+
+- 非 owned ledger live 会话的只读接管（路由归一化比较、审批冲突拒绝、`SUBAGENT_NOT_CONTINUABLE`）；
+- `release_session`（只释放 owned 空闲）；
+- `list_sessions` 增加 `owned` / `liveStatus`；
+- `remember()` LRU 刷新；
+- `normalizeLiveSelection`（省略 effort 按模型默认值补齐）；
+- 卸载时非 owned 运行任务只 detach，不取消。
+
+### Wave 1C：Issue #1 回归矩阵与 rc.5 兼容核查（已完成）
+
+新增 9 例回归（regression 38 → 47），覆盖：
+
+1. 非 owned 账本空闲会话续跑（省略 effort = defaultEffort）；
+2. 路由不一致 → `CONFIG_CONFLICT`，会话不变；
+3. 运行中 → `SESSION_BUSY`；
+4. 非 ledger → `SESSION_NOT_MANAGED`；`origin==='subagent'`（磁盘/live）→ `SUBAGENT_NOT_CONTINUABLE`；
+5. 审批策略冲突不调用 `setPolicy`；
+6. 卸载只 detach；
+7. `release_session` 四态（owned 空闲成功、运行中 busy、非 owned `UNOWNED_LIVE_SESSION`、非 live `{released:false}`）；
+8. `list_sessions` 的 `owned/liveStatus`；
+9. LRU 刷新后连续续聊的旧会话不被淘汰。
+
+同时发现并修复了 Wave 1B 的一个真实缺陷：`busySessions()` 包含当前任务自己的 runtime，而 `continueAgent` 又在 `track()` 内执行，导致所有带 `sessionId` 的续跑/接管恒报 `SESSION_BUSY`。修复为 `busySessions(exceptTaskId)` 并在 `launch` 传入 `record.id`；修复前工作树 36/47，修复后 47/47。
+
+rc.5 兼容（只读）结论：
+
+- 校验在 `@deepseek-ai/dsh-app-boot` 的 `unmetRequirements` / `evaluatePluginCompatibility`：有 `engines.dsh` 时它单独裁决并忽略 peers；`semver.satisfies(..., {includePrerelease:true})`。
+- 精确 `0.2.2-rc.1` **不满足** `0.2.2-rc.5`；`>=0.2.2-rc.1 <0.2.3`、`^0.2.2-rc.1`、`~0.2.2-rc.1` 同时满足 rc.1 与 rc.5。
+- 安装预检会拒绝未满足且未豁免的插件；已安装但未豁免的插件在 profile 启动时被 `disabled`。豁免是精确 `包@版本 + 运行时版本`，可用 `dsh plugin --profile web allow-version <pkg@ver> --dsh-version <exact> --accept-risk` 写入 profile 的 `compatibility.json`。
+- 导出差异：`dsh-agent` 导出名一致，rc.5 的 `AgentRegistry` 移除了 `roots()`/`isOwnedBy()`（本插件未用）；`dsh-user-approval`、`dsh-permission-presets` 的 d.ts、`static inject` 与方法集一致；`shell.overlay` 与 `sidebar.workspaces.session.menu.item` 的声明在 rc.1/rc.5 逐字一致；primitives 仍导出 `MenuItemButton`/`IconTrashOutlineRegular`。
+
+### Wave 2A：包身份、rc.x 适配、客户端类型、check 与 rc.5 真机（已完成）
+
+- `package.json`：`dsh-mcp-bridge-web@0.3.0`，Web 描述，仓库/缺陷/主页指向 `DRAG0NM/dsh-mcp-bridge-web`，keywords，`engines={node:>=22.19.0, dsh:>=0.2.2-rc.1 <0.2.3}`（node 下限由协调侧对齐）。
+- `build.mjs`：从源 `package.json` 读取 `name/version/description/license/engines.dsh`；dist 的 `engines.dsh` 与四个 dsh peers 使用同一范围，`cordis/schemastery` 保持 `*`。
+- `cordis.patch.yml`：`id: mcp-bridge` 不变（保留设置命名空间），`name` 改为 `dsh-mcp-bridge-web`。
+- 客户端：新增 `dsh-client-ui-layout`/`workspace`/`store`/`dockkit`/`renderer` + `dsh-api-settings-controller` 类型依赖；接入 `/client` 类型增强后，`slots.inject`/`register` 真正校验 slot 名与 props。实际修出三处：`ctx.slots` 只认 `root`（缺 SlotMap 增强）、`UseMenuOpenState` 是 readonly 元组、`$on` 需 `TypertRemoteEvent` 且 `connection/reset` 可去 `any`。
+- 新增 `scripts/verify-dist.mjs` 与 `npm run check`（typecheck → build → test → verify-dist）。
+- 真机（临时 `DSH_HOME`，rc.5）：`dsh plugin --profile web add dist-package` 初始化 profile 并 link，无兼容拒绝、无 `compatibility.json`；`dsh --profile web --no-open --port 0` 启动；`endpoint.json` 为 `tls-pinned-v3`；MCP 实连 14 个工具；`harness_status` 正常，`bridge_doctor` 报出 fresh home 的两个环境问题（无 sessions 根、无模型目录）；`list_models`/`list_workspaces` 为空；`run_task` 因无 provider 快速 `CONFIG_CONFLICT`，无挂起。Web `/` 返回 200，module 表登记 `dsh-mcp-bridge-web/client.js`，该资产 200 且含 `window.__ModuleLoader__.load`。
+
+### Wave 2B：诊断与任务过滤（由协调侧完成）
+
+- 新增 `bridge_doctor`（只读自检，不输出密钥）；
+- `list_tasks` 支持 `status[]` 过滤与 `settling`；
+- `summarize()` 增加 `textTruncated/totalTextLength/toolCallsTruncated/totalToolCalls`；
+- 对应回归用例。
+
+当前离线统计：smoke 34/34、units 10/10、regression 50/50、pipe-security 8/8、recheck 16/16、maintenance 20/20。
+
+### Wave 3：CI、设计文档、双语文档（本次）
+
+- `.github/workflows/ci.yml`：Ubuntu + Windows、Node 22、`npm ci` → `npm run check`。
+- `docs/design.md`：架构、传输、会话所有权状态机、审批/模型不变量、14 工具契约、错误码、验收与未覆盖项。
+- `docs/development-plan.md`：本文件。
+- `THIRD_PARTY_NOTICES.md`：上游 MIT 归属与运行时/构建依赖说明。
+- 用户文档（README、installation、configuration、usage、troubleshooting 的中英版）统一到 Web profile、`0.3.0`、rc.x 范围、14 工具与 `npm run check`。
+
+---
+
+## 3. 兼容矩阵
+
+| 项目 | 0.2.2-rc.1 | 0.2.2-rc.5 | 说明 |
+| --- | --- | --- | --- |
+| 离线全套（本仓库） | ✅ 实测 | —（离线依赖固定 rc.1） | `npm run check` |
+| 隔离安装 + 启动 + 管道 + MCP + Web 资产 | — | ✅ 实测 | 临时 `DSH_HOME`，无凭证 |
+| `engines.dsh` 精确匹配 | ✅ | ❌ | 精确 pin 会被 rc.5 拒绝 |
+| `engines.dsh >=0.2.2-rc.1 <0.2.3` | ✅ | ✅ | 当前声明 |
+| `dsh-agent` 导出 | ✅ | ✅（少 `roots/isOwnedBy`） | 插件未用被移除方法 |
+| `dsh-user-approval` / `dsh-permission-presets` | ✅ | ✅ 同 d.ts/inject/方法 | — |
+| `shell.overlay` / `sidebar.workspaces.session.menu.item` | ✅ | ✅ 声明一致 | — |
+| Agent/权限/审批行为 | ✅ 离线 | ✅ 加载/自检；真实回合未测 | 见未覆盖项 |
+| 真实浏览器工具栏交互 | — | ✅ 实测（`shell.overlay` 浮窗、弹窗、切换无报错） | 侧边栏会话菜单与真实模型回合未测 |
+| 带真实模型凭证的完整回合 | — | ❌ 未测 | 隔离环境无凭证 |
+| macOS / Linux 真机 | — | — | 未测；CI 覆盖 Unix socket 的离线路径 |
+| `test:official-storage` | — | — | 仅面向旧 `0.2.1-rc.2` desktop 二进制 |
+
+---
+
+## 4. 未覆盖项（诚实清单）
+
+1. **真实模型回合**：隔离 `DSH_HOME` 没有 provider 凭证，`run_task` 只验证到快速 `CONFIG_CONFLICT`，没有验证一次真实模型调用、工具执行和审批回合。
+2. **浏览器 UI（已实测部分与剩余边界）**：在隔离 `DSH_HOME` 的 `dsh 0.2.2-rc.5` 页面中，已用真实浏览器验证右下角 `MCP` 胶囊、`DeepSeek Harness MCP` 弹窗、`单模型`/`供应商` 标签、`默认工作区`/`新建 MCP 会话权限` 下拉、`会话归档` 展开与开关切换均正常渲染并写回（无 `.dmb-error`）；侧边栏会话“…”禁用菜单项与真实浏览器控制台日志监听未单独覆盖。
+3. **跨平台真机**：只在 Windows 上做了安装/启动；macOS/Linux 的真实 Harness 宿主未验证。CI 的 Ubuntu 任务只跑离线测试（含 Unix socket 传输），不等于真机集成。
+4. **桌面版**：0.2.1-rc.2 desktop 的主流程（托盘、desktop profile、Electron 存储）未在本版重新验证；`test:official-storage` 仍只面向旧 desktop 二进制，且不在 `npm test`/`check` 中。
+5. **跨进程空闲判定与永久删除**：明确不支持；归档是唯一维护动作。
+6. **`peers` 在 link 安装时的警告**：pnpm 对 `link:` 依赖的 peer 解析会告警，这是安装方式提示；tarball/正常安装由 `engines.dsh` 规则裁决。
+
+---
+
+## 5. 复现
+
+```powershell
+cd <repo>
+npm ci
+npm run check            # typecheck + build + 6 套离线 + verify-dist
+
+# 隔离 rc.5 真机（示例）
+$env:DSH_HOME = "$env:TEMP\dmb-web-e2e-home"
+dsh plugin --profile web add "<repo>\dist-package"
+dsh --profile web --no-open --port 0
+# 另一个终端：用 dist-package/bin/stdio.mjs 作为 MCP stdio transport
+```
+
+验收最低标准见 `docs/design.md` §11。
+
+---
+
+## 6. 维护方式
+
+- 每个 Wave 完成后更新本文件的“阶段与实测结果”与兼容矩阵；未跑过的路径不要改成“已支持”。
+- 版本/引擎/包名只在 `package.json` 维护，`build.mjs` 与 `verify-dist` 负责传播与校验。
+- 历史审计记录保留在 `docs/audit-*`、`docs/desktop-*`、`docs/recheck-*`、`docs/ui-permissions-*`，它们描述旧版本，不作为当前行为依据。

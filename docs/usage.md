@@ -1,6 +1,8 @@
-# Tasks and session maintenance
+# Tasks, sessions, and tools
 
 English | [简体中文](usage.zh-CN.md) | [README](../README.md)
+
+This page documents bridge **0.3.0** on the Harness **Web profile**. For model/approval configuration see [configuration](configuration.md); for architecture and ownership invariants see [design](design.md).
 
 ## First task
 
@@ -20,22 +22,71 @@ This launches model work and can incur provider charges. Omitted model/provider/
 
 ## Tool reference
 
-| Tool | Purpose and important inputs |
-| --- | --- |
-| `harness_status` | Inspect enabled state, model mode, permissions, configuration version, and startup/storage errors |
-| `list_models` | Inspect the model choices currently allowed by the toolbar |
-| `list_workspaces` | List Harness workspace IDs, titles, and paths |
-| `list_sessions` | List a workspace's sessions; `workspace` required, `includeArchived` optional |
-| `run_task` | Start and wait for one task |
-| `start_task` | Start a task and return its `taskId` without waiting for completion |
-| `wait_task` | Wait by `taskId`; optional `timeoutSec` bounds this wait, not the task |
-| `get_task` | Retrieve an immediate task snapshot |
-| `list_tasks` | Find recent tasks; optional `activeOnly` and `limit` |
-| `cancel_task` | Request cancellation by `taskId`; check the resulting state |
-| `delete_session` | Read-only preview with `confirm: false`; confirmed permanent deletion is unsupported |
-| `manage_sessions` | Preview/archive/unarchive workspace sessions; confirmed `delete` always refuses |
+There are 14 tools. Every error is returned as an `isError: true` text result.
 
-`run_task` and `start_task` accept `task` plus optional `workspace`, `sessionId`, `provider`, `model`, `reasoningEffort`, and `title`. Use IDs returned by the bridge; never invent a session ID or derive one from a filesystem path.
+| Tool | Inputs | Purpose |
+| --- | --- | --- |
+| `harness_status` | none | Enabled state, model mode, permissions, config version, startup/storage errors, archive and deletion status |
+| `bridge_doctor` | none | Read-only health snapshot (see below) |
+| `list_models` | none | The model choices currently allowed by the toolbar |
+| `list_workspaces` | none | Harness workspace IDs, titles, paths, session counts, default flag |
+| `list_sessions` | `workspace` required, `includeArchived?` | Session rows with `mcp`, `archived`, `pinned`, `live`, `owned`, `liveStatus` |
+| `release_session` | `sessionId` | Release an idle bridge-owned live agent; never disposes another owner's agent |
+| `run_task` | `task`, `workspace?`, `sessionId?`, `provider?`, `model?`, `reasoningEffort?`, `title?` | Start and wait for one task |
+| `start_task` | same | Start a task and return its `taskId` without waiting |
+| `wait_task` | `taskId`, `timeoutSec?` | Wait by `taskId`; the timeout bounds this wait, not the task |
+| `get_task` | `taskId` | Immediate task snapshot |
+| `list_tasks` | `activeOnly?`, `status?: TaskStatus[]`, `limit?` | Find recent tasks; default limit 20 |
+| `cancel_task` | `taskId` | Request cancellation; check the resulting state |
+| `delete_session` | `sessionId`, `confirm` | `confirm:false` previews; `confirm:true` always refuses permanent deletion |
+| `manage_sessions` | `workspace`, `action`, `mcpOnly?`, `olderThanDays?`, `includeArchived?`, `confirm?`, `previewToken?` | Preview/archive/unarchive; confirmed `delete` always refuses |
+
+Use IDs returned by the bridge; never invent a session ID or derive one from a filesystem path.
+
+### `bridge_doctor`
+
+Returns a structured, read-only snapshot:
+
+- `status`: `ok` | `warn` | `error`, plus `issues[]`.
+- `readyState`, `startupError`, `storageError`.
+- `storage`: `dshHome`, `sessionsRoot`, `rootValid`, optional `rootError`.
+- `transport`: `pipePath`, `endpointFile`, `endpointReadable`, optional `endpoint`, `tokenFile`, `tokenPresent`, optional `tokenError`, `httpEnabled`, optional `httpEndpoint`.
+- `sessions`: `ledgerCount`, `liveCount`, `ownedLiveCount`, `unownedLedgerLiveCount`, `externalLiveCount`, `activeTasksCount`, `interruptedTasksCount`.
+- `models`: `ok`, `providers`, `models`, `failedProviders`.
+- `services`: `approvalAvailable`, `permissionPresetsAvailable`, `defaultPreset`.
+- `pendingDeletes`.
+
+It never prints the token or modifies state. A fresh `DSH_HOME` with no sessions directory and no provider catalog legitimately reports `error`/`warn`.
+
+### `list_sessions`
+
+Each row: `sessionId`, `version`, `title`, `mcp`, `archived`, `pinned`, `live`, `owned`, `liveStatus` (`idle` / `running` / `null`), `updatedAt`. `owned`/`liveStatus` make the ownership state from [design §5](design.md#5-会话所有权状态机issue-1) visible without guessing.
+
+### `release_session`
+
+| State | Result |
+| --- | --- |
+| Owned and idle | `{ sessionId, released: true }` — disposes the handle; the session file and ledger remain; not archived |
+| Owned but running / active task | `SESSION_BUSY` |
+| Live but not owned | `UNOWNED_LIVE_SESSION` (reuse it with `sessionId`, or close it in Harness; the bridge will not dispose it) |
+| No live agent | `{ sessionId, released: false, reason: "not-live" }` |
+
+### `list_tasks`
+
+`status` accepts any of `queued`, `running`, `waiting_approval`, `done`, `failed`, `cancelled`, `interrupted` (multi-select). Rows include `taskId`, `status`, `task` (truncated to 80 chars), `sessionId`, workspace title, ISO `createdAt`, plus `settling: true` while a cancelled task's runtime is still settling and `summary` for active tasks.
+
+### Task view
+
+`run_task`, `start_task`, `wait_task`, `get_task`, and `cancel_task` return `{ taskId, ...record, settling?, summary?, idleSec? }`. Important fields:
+
+- `status`, `task`, `createdAt`/`startedAt`/`finishedAt`, `sessionId`, `workspace`, `cwd`.
+- `provider`, `model`, `reasoningEffort`, `requestedSelection`, `effectiveSelection`, `configVersion`, `configSource`, `selectionEvidence`, `requestCount`.
+- `progress`: `steps`, `toolCalls`, `lastTool?`, `lastText?` (latest text tail, 300 chars), `lastActivityAt`, `pendingApproval?`.
+- `approval`, `approvalDiagnostics[]` (at most 40, this task's events only).
+- `termination`, `error`, `durability`, `persistenceError`, `baseline`, `eventBaseline`.
+- `result`: `finalText` (≤20,000 chars), `toolCalls` (last 50, each argument ≤1,000 chars), and when truncated: `textTruncated` + `totalTextLength`, `toolCallsTruncated` + `totalToolCalls`.
+
+The truncation metadata is authoritative: a missing marker means the value was not truncated.
 
 ## Long tasks, disconnects, and cancellation
 
@@ -47,7 +98,7 @@ For clients with short call limits:
 2. Call `wait_task` with a timeout shorter than the client's call timeout, for example `{"taskId":"<returned task ID>","timeoutSec":45}`.
 3. If the task is still active, wait again when appropriate. Avoid tight `get_task` polling.
 
-A wait timeout or lost client connection does not request cancellation. Reconnect and use `list_tasks` to find the task before submitting duplicate work. On a Harness restart, inspect whether a task is `interrupted`; the bridge does not promise that every in-flight operation survives a process exit.
+A wait timeout or lost client connection does not request cancellation. Reconnect and use `list_tasks` (optionally `status:["interrupted","failed"]`) to find the task before submitting duplicate work. On a Harness restart, inspect whether a task is `interrupted`; the bridge does not promise that every in-flight operation survives a process exit.
 
 Cancellation is not rollback. Files, commands, or provider requests already performed may have effects or charges. Wait until the task is terminal and inspect the result before managing its session or assuming all activity has stopped.
 
@@ -57,13 +108,24 @@ The official consumed-work fold is applied only to this task's `eventBaseline` s
 
 ## Continuing a conversation
 
-Supply the previously returned `sessionId` in a new task request. The bridge can continue its own managed sessions; it refuses to take over a live session held by another owner, and disk restoration requires a session recorded as managed by the bridge.
+Supply the previously returned `sessionId` in a new task request. The bridge continues sessions in these states:
 
-Model constraints are evaluated for the new task. New-session permission choices do not overwrite the existing session's permissions. Read the returned `effectiveSelection` instead of assuming that a toolbar display alone proves a model request occurred.
+- **Owned**: the handle is still held; the route is updated and the task runs.
+- **Disk only** (ledger + session file): the bridge resumes the session and then owns it.
+- **Unowned ledger live**: read-only reuse, only while the session is idle and its current route/approval policy matches the toolbar.
+
+It refuses:
+
+- **External live** sessions (not in the bridge ledger): `SESSION_NOT_MANAGED`.
+- **Subagent** sessions: `SUBAGENT_NOT_CONTINUABLE`.
+- **Running/busy** sessions: `SESSION_BUSY`.
+- **Route or approval conflicts** on unowned live sessions: `CONFIG_CONFLICT`, with the actual route in the message.
+
+Read the returned `effectiveSelection` instead of assuming that a toolbar display alone proves a model request occurred.
 
 ## Archive and deletion boundaries
 
-**0.2.4 has no executable permanent-deletion path in the plugin.** `delete_session` and `manage_sessions` with `action: "delete"` remain compatible read-only preview interfaces; every confirmed execution returns `PERMANENT_DELETE_UNSUPPORTED`. Tokens, `confirm: true`, toolbar commands, and pending files cannot authorize deletion. No owner is disposed, workspace membership removed, or ledger entry deleted before refusal.
+**There is no executable permanent-deletion path in the plugin.** `delete_session` and `manage_sessions` with `action: "delete"` remain compatible read-only preview interfaces; every confirmed execution returns `PERMANENT_DELETE_UNSUPPORTED`. Tokens, `confirm: true`, toolbar commands, and pending files cannot authorize deletion. No owner is disposed, workspace membership removed, or ledger entry deleted before refusal.
 
 Old pending-delete files are only read and reported, never executed or rewritten. A malformed or unreadable file is reported explicitly rather than treated as an empty queue. See [upgrade notes](troubleshooting.md#cleanup-limitation-and-pending-deletions) if an older plugin is still running.
 
@@ -94,7 +156,7 @@ A non-destructive archive preview example:
 }
 ```
 
-Read the exact target IDs before deciding. For an approved execution, submit the same workspace/action/scope with `confirm: true` and the returned `previewToken` within **60 seconds**. The token binds concrete IDs and their recorded versions. New matching sessions are not added to that preview. If it expires or a target changes, preview and review again; do not bypass the check.
+The preview returns `{ workspace, action, dryRun: true, supported, mcpOnly, count, targets, previewToken, expiresInSec: 60, hint }`. Read the exact target IDs before deciding. For an approved execution, submit the same workspace/action/scope with `confirm: true` and the returned `previewToken` within **60 seconds**. The token binds concrete IDs and their recorded versions. New matching sessions are not added to that preview. If it expires or a target changes, preview and review again; do not bypass the check.
 
 `confirm: true` is a caller-supplied value, not independent evidence that a person approved. The calling client must obtain the appropriate user authorization. The single-session `delete_session` flow does not use a batch preview token; review the specific session and use `confirm: false` first.
 

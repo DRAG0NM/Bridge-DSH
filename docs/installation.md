@@ -2,47 +2,50 @@
 
 English | [简体中文](installation.zh-CN.md) | [README](../README.md)
 
-These instructions describe bridge **0.2.4**. See the versioned maintenance notes for the current safety boundaries.
+These instructions describe bridge **0.3.0** on the DeepSeek Harness **Web profile**.
 
 ## Requirements and compatibility
 
-- DeepSeek Harness desktop **0.2.1-rc.2**, with a working provider/model and a workspace.
-- Node.js **22 or later**, npm, and Git for building from source.
+- DeepSeek Harness with the `web` profile and the CLI (`dsh`). The verified range is **`engines.dsh >=0.2.2-rc.1 <0.2.3`**; `0.2.2-rc.1` (offline suite) and `0.2.2-rc.5` (isolated install/MCP/Web asset check) were exercised.
+- Node.js **22.19 or later**, npm, and Git for building from source.
 - An MCP client that can launch a local stdio server on the same computer as Harness.
 
-The project targets the Harness version above. Its included [desktop notes](desktop-2026-10-18.md) and [permission notes](ui-permissions-2026-10-18.md) report Windows checks. Those are maintainer-provided records, not a guarantee for other Harness versions, platforms, or MCP clients. The configuration examples below are not a claim of end-to-end testing in every client.
+Other Harness versions, profiles, clients, and operating systems are not implied to be supported. The offline tests run on the pinned `0.2.2-rc.1` packages; an isolated `0.2.2-rc.5` host was also checked (including real-browser `shell.overlay` toolbar rendering and toggling), while a real authenticated model round and the sidebar session menu entry in a live session list were not. See [verification boundaries](development-plan.md#4-未覆盖项诚实清单).
 
 ## Build from source
 
 ```sh
-git clone https://github.com/FishCityBee/dsh-mcp-bridge.git
-cd dsh-mcp-bridge
+git clone https://github.com/DRAG0NM/dsh-mcp-bridge-web.git
+cd dsh-mcp-bridge-web
 npm ci
 npm run build
 ```
 
-The build produces `dist-package/`. The source package is private and these instructions do not assume an npm-published release. Keep the source checkout and its built bundle in a stable location.
+`npm run build` writes `dist-package/`. `npm run check` additionally runs the type check, the six offline suites, and `scripts/verify-dist.mjs` (dist manifest, patch, client loader, and `node --check` on the relay scripts). The source package is private; these instructions do not assume an npm-published release. Keep the checkout and its built bundle in a stable location.
 
-## Install into Harness
+## Install into the Web profile
 
-Use the CLI bundled with your Harness installation to add `dist-package/` to the desktop profile. This is a Windows PowerShell example; replace both paths with your actual paths:
+Use the Harness CLI to add `dist-package/` to the `web` profile, then restart the web host:
 
-```powershell
-& "D:\Program Files\Deepseek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "C:\path\to\dsh-mcp-bridge\dist-package"
+```sh
+dsh plugin --profile web add "/absolute/path/to/dsh-mcp-bridge-web/dist-package"
+dsh --profile web
 ```
 
-Completely quit Harness, including its tray process, then reopen it. Look for the bridge toolbar in the lower-right corner. Configure its model/provider, default workspace, and new-session permission before submitting work.
+The plugin registers as `dsh-mcp-bridge-web` and inserts a bridge entry with id `mcp-bridge` into the profile's composed config. `id` is intentionally kept for compatibility with existing settings namespaces; the package name is the new identity.
 
-On the first successful startup, the plugin creates `$DSH_HOME/harness-mcp-token.txt`. `$DSH_HOME` defaults to `~/.dsh`; `~` means the home directory of the account running Harness. The MCP relay must use the same data home and account, or be explicitly configured to reach the intended instance.
+On the first successful startup, the plugin creates `$DSH_HOME/harness-mcp-token.txt` and publishes `$DSH_HOME/mcp-bridge/endpoint.json`. `$DSH_HOME` defaults to `~/.dsh`. The MCP relay must use the same account and data home, or be explicitly configured to reach the intended instance.
 
 Do not print or copy the token into a prompt, issue, or shared configuration. The relay reads the default token file automatically.
+
+If your install is rejected with an unmet `engines.dsh` requirement, check the Harness version first. Do not bypass the check by editing the profile by hand; a deliberate exact-version exemption is described under [Upgrading](#upgrading).
 
 ## Claude Code
 
 Register the relay, substituting its absolute path:
 
 ```sh
-claude mcp add --transport stdio --scope user dsh-harness -- node "C:/path/to/dsh-mcp-bridge/dist-package/bin/stdio.mjs"
+claude mcp add --transport stdio --scope user dsh-harness -- node "C:/path/to/dsh-mcp-bridge-web/dist-package/bin/stdio.mjs"
 claude mcp list
 ```
 
@@ -54,7 +57,7 @@ For long calls, an optional server JSON definition can set a timeout in millisec
 {
   "type": "stdio",
   "command": "node",
-  "args": ["C:/path/to/dsh-mcp-bridge/dist-package/bin/stdio.mjs"],
+  "args": ["C:/path/to/dsh-mcp-bridge-web/dist-package/bin/stdio.mjs"],
   "timeout": 86400000
 }
 ```
@@ -66,7 +69,7 @@ This is a 24-hour client limit, not a task-completion guarantee. Progress notifi
 Register the same stdio relay:
 
 ```sh
-codex mcp add dsh-harness -- node "C:/path/to/dsh-mcp-bridge/dist-package/bin/stdio.mjs"
+codex mcp add dsh-harness -- node "C:/path/to/dsh-mcp-bridge-web/dist-package/bin/stdio.mjs"
 codex mcp list
 ```
 
@@ -75,7 +78,7 @@ Alternatively, add one table to `~/.codex/config.toml`, or edit the entry create
 ```toml
 [mcp_servers.dsh-harness]
 command = "node"
-args = ["C:/path/to/dsh-mcp-bridge/dist-package/bin/stdio.mjs"]
+args = ["C:/path/to/dsh-mcp-bridge-web/dist-package/bin/stdio.mjs"]
 startup_timeout_sec = 30
 tool_timeout_sec = 3600
 ```
@@ -88,9 +91,10 @@ These are local-client instructions. A remote or hosted client cannot reach a lo
 
 ## Verify without submitting model work
 
-Ask the client to call `harness_status`, then `list_models` and `list_workspaces`. Check that:
+Ask the client to call `harness_status`, then `bridge_doctor`, `list_models`, and `list_workspaces`. Check that:
 
-- The bridge is enabled, and `startupError` and `storageError` are empty/null.
+- `harness_status.enabled` is true, and `startupError`/`storageError` are empty/null.
+- `bridge_doctor.status` is `ok` (or `warn` with only expected issues such as an empty model catalog in a fresh home).
 - The provider/model and workspace are the ones you intended.
 - `newSessionPermission` and `harnessDefaultPermission` match your expectations.
 
@@ -98,14 +102,24 @@ These tools inspect bridge/Harness state; they do not launch an agent task. A su
 
 ## Upgrading
 
-If upgrading from 0.2.2, stop the old plugin before loading the fixed build: its pending-delete handler is unsafe. Version 0.2.4 only reads and reports old pending records and never executes or rewrites them. Read the [upgrade boundary](troubleshooting.md#cleanup-limitation-and-pending-deletions).
-
 1. Let active tasks finish, or deliberately cancel them and check their state.
 2. Back up important Harness data and record the working bridge revision.
-3. Completely quit Harness and disconnect clients before rebuilding or replacing an installed bundle.
-4. Update, install the locked dependencies, and rebuild. If the bundle path changed, update both the Harness installation and the MCP client path.
-5. Restart Harness, reconnect the client, and repeat the state checks above.
+3. Stop the web host and disconnect clients before replacing the installed bundle.
+4. Update the checkout, install locked dependencies, rebuild, and re-add `dist-package/` if its path changed.
+5. Restart `dsh web`, reconnect the client, and repeat the state checks above.
 
-Update the **plugin and the entire relay `bin/` directory together**. Version 0.2.4 uses `tls-pinned-v3`; it does not fall back to the older plaintext or PSK handshakes. Copying only `stdio.mjs` is insufficient because it imports `pipe-tls.mjs`.
+Update the **plugin and the entire relay `bin/` directory together**. Version 0.3.0 uses `tls-pinned-v3`; it does not fall back to older plaintext or PSK handshakes. Copying only `stdio.mjs` is insufficient because it imports `pipe-tls.mjs`.
+
+### Version requirements and exemptions
+
+DSH evaluates `engines.dsh` from the built `dist-package/package.json` (falling back to `@deepseek-ai/dsh-*` peers only when `engines.dsh` is absent). An unmet requirement blocks installation in the plugin manager and leaves a CLI-installed plugin disabled at profile startup until an exemption is granted.
+
+The current range `>=0.2.2-rc.1 <0.2.3` accepts `0.2.2-rc.1` through `0.2.2-rc.N` (verified on rc.1 and rc.5). If you deliberately run a version outside it, use the exact-pair exemption:
+
+```sh
+dsh plugin --profile web allow-version dsh-mcp-bridge-web@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
+```
+
+Exemptions are stored in the profile's `compatibility.json` and must be re-granted for each plugin/runtime version pair. Prefer updating the supported range over granting exemptions.
 
 See [configuration and permissions](configuration.md) and [troubleshooting](troubleshooting.md) before changing security settings to solve a connection problem.

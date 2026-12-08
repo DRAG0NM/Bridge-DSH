@@ -1,13 +1,25 @@
 // Builds the installable bundle into dist-package/ (no node_modules there, so
 // every @deepseek-ai/* import resolves to the Harness runtime's own copy).
+// Identity and compatibility fields come from the source package.json: one
+// source of truth for the bundle manifest.
 import { build } from 'esbuild'
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const out = `${root}dist-package/`
-const PACKAGE = 'dsh-mcp-bridge'
-const VERSION = '0.2.4'
+const source = JSON.parse(await readFile(`${root}package.json`, 'utf8'))
+const PACKAGE = source.name
+const VERSION = source.version
+const DESCRIPTION = source.description
+const LICENSE = source.license
+const DSH_RANGE = source.engines?.dsh
+if (typeof PACKAGE !== 'string' || PACKAGE.trim() === '') throw new Error('package.json name is required')
+if (typeof VERSION !== 'string' || VERSION.trim() === '') throw new Error('package.json version is required')
+if (typeof DESCRIPTION !== 'string' || DESCRIPTION.trim() === '') throw new Error('package.json description is required')
+if (typeof LICENSE !== 'string' || LICENSE.trim() === '') throw new Error('package.json license is required')
+if (typeof DSH_RANGE !== 'string' || !DSH_RANGE.trim().includes('0.2.2-rc.1')) throw new Error('package.json engines.dsh must be a range starting at >=0.2.2-rc.1')
+const DSH_PEERS = ['@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-user-approval']
 
 // Shell-shared browser modules (dsh-client-web platform.ts); everything else is inlined.
 const PLATFORM_MODULES = [
@@ -49,7 +61,7 @@ await build({
 await writeFile(`${out}package.json`, JSON.stringify({
   name: PACKAGE,
   version: VERSION,
-  description: 'Expose DeepSeek Harness agents to Claude Code over MCP, with a bottom-right toolbar for model / provider / workspace control',
+  description: DESCRIPTION,
   type: 'module',
   main: 'lib/index.js',
   exports: {
@@ -57,7 +69,7 @@ await writeFile(`${out}package.json`, JSON.stringify({
     './client': './lib/client.js',
     './package.json': './package.json',
   },
-  engines: { dsh: '0.2.2-rc.1' },
+  engines: { dsh: DSH_RANGE },
   dsh: {
     bundle: { patch: './cordis.patch.yml' },
     client: {
@@ -72,14 +84,11 @@ await writeFile(`${out}package.json`, JSON.stringify({
   peerDependencies: {
     '@deepseek-ai/cordis': '*',
     '@deepseek-ai/schemastery': '*',
-    '@deepseek-ai/dsh-agent': '0.2.2-rc.1',
-    '@deepseek-ai/dsh-llm': '0.2.2-rc.1',
-    '@deepseek-ai/dsh-session': '0.2.2-rc.1',
-    '@deepseek-ai/dsh-user-approval': '0.2.2-rc.1',
+    ...Object.fromEntries(DSH_PEERS.map(peer => [peer, DSH_RANGE])),
   },
-  license: 'MIT',
+  license: LICENSE,
 }, null, 2) + '\n')
 
 await cp(`${root}cordis.patch.yml`, `${out}cordis.patch.yml`)
 await cp(`${root}bin`, `${out}bin`, { recursive: true })
-console.log(`built ${out}`)
+console.log(`built ${out} (${PACKAGE}@${VERSION}, engines.dsh ${DSH_RANGE})`)
