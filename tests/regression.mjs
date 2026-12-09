@@ -135,7 +135,7 @@ await test('resume auto-wakes are gated before its Promise resolves',async f=>{
  const t=await f.call('start_task',{task:'new resume prompt',sessionId:'session-cold'});await started.promise;await sleep(20);assert.equal(f.requests.length,0);await f.call('cancel_task',{taskId:t.body.taskId});returnGate.resolve();const r=await f.call('wait_task',{taskId:t.body.taskId});assert.equal(r.body.status,'cancelled');assert.equal(f.requests.length,0);assert.ok(!f.sent.some(x=>x.text==='new resume prompt'))
 },async f=>{await f.sessionFile('session-cold',{mcp:true})})
 await test('running cancellation and approval cancellation remain cancelled',async f=>{
- f.answer=()=>new Promise(()=>{});const t=await f.call('start_task',{task:'approval pending'});await sleep(30);await f.call('cancel_task',{taskId:t.body.taskId});const r=await f.call('wait_task',{taskId:t.body.taskId});assert.equal(r.body.status,'cancelled');assert.equal(r.body.termination.kind,'aborted');assert.equal(r.body.approvalDiagnostics.at(-1).outcome,'cancelled')
+ const asked=gate();f.answer=()=>{asked.resolve();return new Promise(()=>{})};const t=await f.call('start_task',{task:'approval pending'});await asked.promise;await sleep(5);await f.call('cancel_task',{taskId:t.body.taskId});const r=await f.call('wait_task',{taskId:t.body.taskId});assert.equal(r.body.status,'cancelled');assert.equal(r.body.termination.kind,'aborted');assert.equal(r.body.approvalDiagnostics.at(-1).outcome,'cancelled')
 })
 await test('real approval decisions repeat once grants and distinguish expanded operations',async f=>{
  const t=await f.call('run_task',{task:'approval first'}),id=t.body.sessionId

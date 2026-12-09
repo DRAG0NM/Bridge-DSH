@@ -64,8 +64,15 @@ const serverSrc = await text(`${root}src/index.ts`)
 const registeredTools = [...serverSrc.matchAll(/server\.tool\(\s*'([^']+)'/g)].map(m => m[1])
 check(registeredTools.length > 0, 'source registers MCP tools', `${registeredTools.length}`)
 
-const readmeLocales = ['README.md', 'README.zh-CN.md', 'README.zh-TW.md', 'README.ja.md', 'README.fr.md', 'README.de.md']
-for (const docName of readmeLocales) {
+const readmeLocales = [
+  ['README.md', 'en'],
+  ['README.zh-CN.md', 'zh-CN'],
+  ['README.zh-TW.md', 'zh-TW'],
+  ['README.ja.md', 'ja'],
+  ['README.fr.md', 'fr'],
+  ['README.de.md', 'de'],
+]
+for (const [docName, locale] of readmeLocales) {
   const docPath = `${root}${docName}`
   const raw = await text(docPath)
   const prose = raw.replace(/```[\s\S]*?```/g, '')
@@ -74,6 +81,8 @@ for (const docName of readmeLocales) {
   check(raw.includes(`MCP%20tools-${registeredTools.length}`), `${docName} badge matches ${registeredTools.length} MCP tools`)
   const missingTools = registeredTools.filter(name => !raw.includes(name))
   check(missingTools.length === 0, `${docName} lists all registered tools`, missingTools.join(', '))
+  const bannerSvg = await text(`${root}docs/images/${locale}/banner.svg`)
+  check(new RegExp(`>${registeredTools.length}\\s+(?:MCP|outils)`).test(bannerSvg), `docs/images/${locale}/banner.svg matches ${registeredTools.length} MCP tools`)
   const brokenLinks = []
   for (const m of raw.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)|\[[^\]]+\]\(([^)#\s]+)(?:#[^)]*)?\)|\b(?:src|href)=["']([^"'#]+)(?:#[^"']*)?["']/g)) {
     const target = m[1] ?? m[2] ?? m[3]
