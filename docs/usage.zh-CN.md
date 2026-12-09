@@ -2,7 +2,7 @@
 
 [English](usage.md) | 简体中文 | [README](../README.zh-CN.md)
 
-本文对应 Harness **Web profile** 上的桥接插件 **0.3.0**。模型／审批配置见[配置与权限](configuration.zh-CN.md)；架构与会话所有权不变量见[设计文档](design.md)。
+本文对应桥接插件 **0.3.0**，面向 Harness **`web` 与 `desktop` profile**（0.2.2+）。两个 profile 暴露同一套 14 个工具；本仓库的本地验证在 `0.2.2-rc.5` Web 上完成。模型／审批配置见[配置与权限](configuration.zh-CN.md)；架构与会话所有权不变量见[设计文档](design.md)。
 
 ## 第一个任务
 

@@ -1,0 +1,57 @@
+<svg width="1280" height="320" viewBox="0 0 1280 320" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Bridge-DSH — Panneau de contrôle visible et pont MCP TLS pour DeepSeek Harness">
+  <defs>
+    <linearGradient id="bg-fr-l" x1="0" y1="0" x2="1280" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F9FC"/>
+      <stop offset="100%" stop-color="#EDF2FF"/>
+    </linearGradient>
+    <pattern id="grid-fr-l" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="rgba(15, 23, 42, 0.045)" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="320" rx="16" fill="url(#bg-fr-l)"/>
+  <rect width="1280" height="320" rx="16" fill="url(#grid-fr-l)"/>
+  <rect x="0.5" y="0.5" width="1279" height="319" rx="15.5" stroke="rgba(77, 107, 254, 0.22)"/>
+
+  <g transform="translate(56, 62)">
+    <rect width="62" height="62" rx="15" fill="#FFFFFF" stroke="rgba(15, 23, 42, 0.12)"/>
+    <circle cx="19" cy="31" r="6" fill="#4D6BFE"/>
+    <circle cx="43" cy="31" r="6" fill="#16A34A"/>
+    <line x1="25" y1="31" x2="37" y2="31" stroke="#0F172A" stroke-width="2.4" stroke-linecap="round"/>
+    <rect x="28.5" y="23" width="5" height="16" rx="2" fill="#4D6BFE" fill-opacity="0.22" stroke="#4D6BFE" stroke-width="1.2"/>
+  </g>
+
+  <text x="138" y="88" fill="#0F172A" font-size="36" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif">Bridge-DSH</text>
+  <rect x="138" y="102" width="268" height="26" rx="13" fill="rgba(77, 107, 254, 0.11)"/>
+  <text x="152" y="119" fill="#4D6BFE" font-size="13" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">Panneau Web &amp; Desktop · 0.3.0</text>
+
+  <text x="56" y="178" fill="#475569" font-size="17.5" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif">Contrôle visible des délégations et pont MCP TLS pour DeepSeek Harness</text>
+
+  <g transform="translate(56, 214)" font-size="13" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#334155">
+    <rect x="0" y="0" width="146" height="34" rx="8" fill="#FFFFFF" stroke="rgba(15, 23, 42, 0.11)"/>
+    <circle cx="18" cy="17" r="4" fill="#16A34A"/>
+    <text x="30" y="21">tls-pinned-v3</text>
+    <rect x="158" y="0" width="134" height="34" rx="8" fill="#FFFFFF" stroke="rgba(15, 23, 42, 0.11)"/>
+    <text x="174" y="21">14 outils MCP</text>
+    <rect x="304" y="0" width="190" height="34" rx="8" fill="#FFFFFF" stroke="rgba(15, 23, 42, 0.11)"/>
+    <text x="320" y="21">dsh &gt;=0.2.2-rc.1 &lt;0.2.3</text>
+  </g>
+
+  <g transform="translate(716, 54)">
+    <rect width="508" height="212" rx="16" fill="#FFFFFF" stroke="rgba(15, 23, 42, 0.11)"/>
+    <text x="24" y="34" fill="#64748B" font-size="12" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">TOPOLOGIE // DÉLÉGATION VISIBLE</text>
+    <line x1="154" y1="106" x2="188" y2="106" stroke="#4D6BFE" stroke-width="2" stroke-dasharray="5 4"/>
+    <line x1="322" y1="106" x2="354" y2="106" stroke="#16A34A" stroke-width="2"/>
+    <rect x="24" y="72" width="130" height="68" rx="10" fill="#F7F9FC" stroke="rgba(15, 23, 42, 0.1)"/>
+    <circle cx="40" cy="94" r="4.5" fill="#4D6BFE"/>
+    <text x="50" y="98" fill="#0F172A" font-size="13.5" font-weight="600" font-family="-apple-system, Segoe UI, sans-serif">Client MCP</text>
+    <text x="36" y="122" fill="#64748B" font-size="12" font-family="ui-monospace, monospace">Claude / Codex</text>
+    <rect x="188" y="64" width="134" height="84" rx="12" fill="rgba(77, 107, 254, 0.08)" stroke="#4D6BFE" stroke-width="1.5"/>
+    <text x="210" y="98" fill="#4D6BFE" font-size="15" font-weight="700" font-family="-apple-system, Segoe UI, sans-serif">Bridge Gate</text>
+    <text x="205" y="122" fill="#475569" font-size="11.5" font-family="ui-monospace, monospace">Model · Perm · Lock</text>
+    <rect x="354" y="72" width="130" height="68" rx="10" fill="#F7F9FC" stroke="rgba(15, 23, 42, 0.1)"/>
+    <circle cx="370" cy="94" r="4.5" fill="#16A34A"/>
+    <text x="382" y="98" fill="#0F172A" font-size="14" font-weight="600" font-family="-apple-system, Segoe UI, sans-serif">Harness</text>
+    <text x="366" y="122" fill="#64748B" font-size="12" font-family="ui-monospace, monospace">Web &amp; Desktop</text>
+    <text x="24" y="186" fill="#64748B" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">bridge_doctor: ok · reprise de session · archivage seul</text>
+  </g>
+</svg>

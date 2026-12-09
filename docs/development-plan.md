@@ -1,11 +1,11 @@
-# 开发与演进计划：0.2.4 Desktop → 0.3.0 Web
+# 开发与演进计划：0.2.4 Desktop → 0.3.0 Bridge-DSH（Web + Desktop 双端）
 
-本文记录 `dsh-mcp-bridge-web` 从上游 Desktop 版移植到 Web 版的阶段、实测结果、兼容矩阵与未覆盖项。只写实际跑过的结果；未跑过的路径明确标为“未覆盖”。
+本文记录 Bridge-DSH 从上游 Desktop 版移植到 Web 版、并收敛为“单包双端”的阶段、实测结果、兼容矩阵与未覆盖项。只写实际跑过的结果；未跑过的路径明确标为“未覆盖”。
 
-- 当前版本：`0.3.0`（Web profile 版）
+- 当前版本：`0.3.0`（单包同时面向 `web` 与 `desktop` profile）
 - 目标 Harness：`engines.dsh >=0.2.2-rc.1 <0.2.3`
 - 上游：`FishCityBee/dsh-mcp-bridge` 0.2.4（Desktop profile），MIT
-- 记录时间：2026-12-08
+- 记录时间：2026-12-09
 
 ---
 
@@ -15,7 +15,7 @@
 
 0.3.0 的目标：
 
-1. 包身份、版本、引擎约束单一来源，安装到 Web profile。
+1. 包身份、版本、引擎约束单一来源，安装到 Harness profile；**方案一：0.2.2+ 的 `web` 与 `desktop` 共用一份 `dist-package/`**。
 2. 会话所有权语义（Issue #1）明确：owned / unowned-ledger-live / external / subagent / disk-only，可释放 owned 空闲会话。
 3. 测试夹具迁移到 `0.2.2-rc.1` 真实服务契约，补齐 Issue #1 回归矩阵。
 4. 客户端插槽使用官方类型校验，清掉盲目 `any`。
@@ -74,12 +74,12 @@ rc.5 兼容（只读）结论：
 
 ### Wave 2A：包身份、rc.x 适配、客户端类型、check 与 rc.5 真机（已完成）
 
-- `package.json`：`dsh-mcp-bridge-web@0.3.0`，Web 描述，仓库/缺陷/主页指向 `DRAG0NM/dsh-mcp-bridge-web`，keywords，`engines={node:>=22.19.0, dsh:>=0.2.2-rc.1 <0.2.3}`（node 下限由协调侧对齐）。
+- `package.json`：`bridge-dsh@0.3.0`，Web/Desktop 双端描述，仓库/缺陷/主页指向 `DRAG0NM/Bridge-DSH`，keywords，`engines={node:>=22.19.0, dsh:>=0.2.2-rc.1 <0.2.3}`（node 下限由协调侧对齐）。
 - `build.mjs`：从源 `package.json` 读取 `name/version/description/license/engines.dsh`；dist 的 `engines.dsh` 与四个 dsh peers 使用同一范围，`cordis/schemastery` 保持 `*`。
-- `cordis.patch.yml`：`id: mcp-bridge` 不变（保留设置命名空间），`name` 改为 `dsh-mcp-bridge-web`。
+- `cordis.patch.yml`：`id: mcp-bridge` 不变（保留设置命名空间），`name` 改为 `bridge-dsh`。
 - 客户端：新增 `dsh-client-ui-layout`/`workspace`/`store`/`dockkit`/`renderer` + `dsh-api-settings-controller` 类型依赖；接入 `/client` 类型增强后，`slots.inject`/`register` 真正校验 slot 名与 props。实际修出三处：`ctx.slots` 只认 `root`（缺 SlotMap 增强）、`UseMenuOpenState` 是 readonly 元组、`$on` 需 `TypertRemoteEvent` 且 `connection/reset` 可去 `any`。
 - 新增 `scripts/verify-dist.mjs` 与 `npm run check`（typecheck → build → test → verify-dist）。
-- 真机（临时 `DSH_HOME`，rc.5）：`dsh plugin --profile web add dist-package` 初始化 profile 并 link，无兼容拒绝、无 `compatibility.json`；`dsh --profile web --no-open --port 0` 启动；`endpoint.json` 为 `tls-pinned-v3`；MCP 实连 14 个工具；`harness_status` 正常，`bridge_doctor` 报出 fresh home 的两个环境问题（无 sessions 根、无模型目录）；`list_models`/`list_workspaces` 为空；`run_task` 因无 provider 快速 `CONFIG_CONFLICT`，无挂起。Web `/` 返回 200，module 表登记 `dsh-mcp-bridge-web/client.js`，该资产 200 且含 `window.__ModuleLoader__.load`。
+- 真机（临时 `DSH_HOME`，rc.5）：`dsh plugin --profile web add dist-package` 初始化 profile 并 link，无兼容拒绝、无 `compatibility.json`；`dsh --profile web --no-open --port 0` 启动；`endpoint.json` 为 `tls-pinned-v3`；MCP 实连 14 个工具；`harness_status` 正常，`bridge_doctor` 报出 fresh home 的两个环境问题（无 sessions 根、无模型目录）；`list_models`/`list_workspaces` 为空；`run_task` 因无 provider 快速 `CONFIG_CONFLICT`，无挂起。Web `/` 返回 200，module 表登记 `bridge-dsh/client.js`，该资产 200 且含 `window.__ModuleLoader__.load`。
 
 ### Wave 2B：诊断与任务过滤（由协调侧完成）
 
@@ -90,13 +90,21 @@ rc.5 兼容（只读）结论：
 
 当前离线统计：smoke 34/34、units 10/10、regression 50/50、pipe-security 8/8、recheck 16/16、maintenance 20/20。
 
-### Wave 3：CI、设计文档、双语文档（本次）
+### Wave 3：CI、设计文档、双语文档（已完成）
 
 - `.github/workflows/ci.yml`：Ubuntu + Windows、Node 22、`npm ci` → `npm run check`。
 - `docs/design.md`：架构、传输、会话所有权状态机、审批/模型不变量、14 工具契约、错误码、验收与未覆盖项。
 - `docs/development-plan.md`：本文件。
 - `THIRD_PARTY_NOTICES.md`：上游 MIT 归属与运行时/构建依赖说明。
-- 用户文档（README、installation、configuration、usage、troubleshooting 的中英版）统一到 Web profile、`0.3.0`、rc.x 范围、14 工具与 `npm run check`。
+- 用户文档（README、installation、configuration、usage、troubleshooting 的中英版）统一到 `0.3.0`、rc.x 范围、14 工具与 `npm run check`；随后再收敛为 Web/Desktop 双端表述。
+
+### Wave 4：更名 Bridge-DSH、Style A 工具栏、单包双端（本次）
+
+- 仓库/包名：`Bridge-DSH` / `bridge-dsh`，URL `DRAG0NM/Bridge-DSH`；`cordis.patch.yml` 的 `id: mcp-bridge` 保持不变，老配置可继续生效。
+- 发布形态：**方案一（单包双端）**——同一份 `dist-package/` 装进 `--profile web` 与 `--profile desktop`；manifest 仍为 `dsh.client.platform: "web"`，`engines.dsh` 仍为 `>=0.2.2-rc.1 <0.2.3`。
+- UI：Style A · Native Precision 右下角控制浮窗（状态胶囊、锁定约束、标签切换、工作区/权限/归档控件），由协调侧在 `0.2.2-rc.5` 隔离 Web 宿主用真实浏览器验证；实机图 [`docs/images/toolbar.png`](images/toolbar.png) 与六语言矢量 Brand Banner（`en` / `zh-CN` / `zh-TW` / `ja` / `fr` / `de`）已写入对应 README。
+- 文档：本目录下所有用户/社区文档机械对齐新名与双端安装表述；`THIRD_PARTY_NOTICES` 保留上游 `FishCityBee/dsh-mcp-bridge` 归属不变。
+- 验证：离线 `npm run check` 全绿；`0.2.2-rc.5` Web 的安装/管道/MCP/浏览器工具栏已实测；**`0.2.2+` Desktop 二进制未在本机运行**。
 
 ---
 
@@ -112,8 +120,9 @@ rc.5 兼容（只读）结论：
 | `dsh-user-approval` / `dsh-permission-presets` | ✅ | ✅ 同 d.ts/inject/方法 | — |
 | `shell.overlay` / `sidebar.workspaces.session.menu.item` | ✅ | ✅ 声明一致 | — |
 | Agent/权限/审批行为 | ✅ 离线 | ✅ 加载/自检；真实回合未测 | 见未覆盖项 |
-| 真实浏览器工具栏交互 | — | ✅ 实测（`shell.overlay` 浮窗、弹窗、切换无报错） | 侧边栏会话菜单与真实模型回合未测 |
+| Style A 工具栏真实浏览器渲染与交互 | — | ✅ 实测（`shell.overlay` 浮窗、弹窗、切换无报错；实机图 `docs/images/toolbar.png`） | 侧边栏会话菜单与真实模型回合未测 |
 | 带真实模型凭证的完整回合 | — | ❌ 未测 | 隔离环境无凭证 |
+| `0.2.2+` Desktop 二进制（同一 `dist-package/`） | — | — | **未实跑**；与 Web 共享前端与核心契约 |
 | macOS / Linux 真机 | — | — | 未测；CI 覆盖 Unix socket 的离线路径 |
 | `test:official-storage` | — | — | 仅面向旧 `0.2.1-rc.2` desktop 二进制 |
 
@@ -124,7 +133,7 @@ rc.5 兼容（只读）结论：
 1. **真实模型回合**：隔离 `DSH_HOME` 没有 provider 凭证，`run_task` 只验证到快速 `CONFIG_CONFLICT`，没有验证一次真实模型调用、工具执行和审批回合。
 2. **浏览器 UI（已实测部分与剩余边界）**：在隔离 `DSH_HOME` 的 `dsh 0.2.2-rc.5` 页面中，已用真实浏览器验证右下角 `MCP` 胶囊、`DeepSeek Harness MCP` 弹窗、`单模型`/`供应商` 标签、`默认工作区`/`新建 MCP 会话权限` 下拉、`会话归档` 展开与开关切换均正常渲染并写回（无 `.dmb-error`）；侧边栏会话“…”禁用菜单项与真实浏览器控制台日志监听未单独覆盖。
 3. **跨平台真机**：只在 Windows 上做了安装/启动；macOS/Linux 的真实 Harness 宿主未验证。CI 的 Ubuntu 任务只跑离线测试（含 Unix socket 传输），不等于真机集成。
-4. **桌面版**：0.2.1-rc.2 desktop 的主流程（托盘、desktop profile、Electron 存储）未在本版重新验证；`test:official-storage` 仍只面向旧 desktop 二进制，且不在 `npm test`/`check` 中。
+4. **桌面版**：`0.2.2+` Desktop 二进制未在本机安装/运行；本仓库只在 `0.2.2-rc.5` Web 上完成安装、管道、MCP 与浏览器工具栏验证。Desktop 与 Web 共享前端和核心接口契约，但这不等于桌面端已实测。旧 `0.2.1-rc.2` desktop 的主流程（托盘、desktop profile、Electron 存储）也未在本版重新验证；`test:official-storage` 仍只面向旧 desktop 二进制，且不在 `npm test`/`check` 中。
 5. **跨进程空闲判定与永久删除**：明确不支持；归档是唯一维护动作。
 6. **`peers` 在 link 安装时的警告**：pnpm 对 `link:` 依赖的 peer 解析会告警，这是安装方式提示；tarball/正常安装由 `engines.dsh` 规则裁决。
 
@@ -142,6 +151,9 @@ $env:DSH_HOME = "$env:TEMP\dmb-web-e2e-home"
 dsh plugin --profile web add "<repo>\dist-package"
 dsh --profile web --no-open --port 0
 # 另一个终端：用 dist-package/bin/stdio.mjs 作为 MCP stdio transport
+
+# 双端（同一份 dist-package/）：把 --profile web 换成 desktop 并重启桌面宿主
+# dsh plugin --profile desktop add "<repo>\dist-package"
 ```
 
 验收最低标准见 `docs/design.md` §11。

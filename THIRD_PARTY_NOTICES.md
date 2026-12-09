@@ -1,11 +1,11 @@
 # Third-party notices
 
-`dsh-mcp-bridge-web` is distributed under the MIT License (see [LICENSE](LICENSE)). It is a Web-profile port of the MIT-licensed upstream project [`FishCityBee/dsh-mcp-bridge`](https://github.com/FishCityBee/dsh-mcp-bridge); the original copyright notice is retained in [LICENSE](LICENSE).
+`Bridge-DSH` (package `bridge-dsh`) is distributed under the MIT License (see [LICENSE](LICENSE)). It is a port of the MIT-licensed upstream project [`FishCityBee/dsh-mcp-bridge`](https://github.com/FishCityBee/dsh-mcp-bridge) targeting the Harness `web` and `desktop` profiles (0.2.2+); the original copyright notice is retained in [LICENSE](LICENSE).
 
 ## Upstream attribution
 
 - **dsh-mcp-bridge** — Copyright (c) 2026 FishCityBee, MIT License.
-- This repository (`DRAG0NM/dsh-mcp-bridge-web`) keeps the upstream license and copyright notice and adds the Web-profile port, session ownership/release work, doctor tooling, documentation, and CI described in [docs/development-plan.md](docs/development-plan.md).
+- This repository (`DRAG0NM/Bridge-DSH`) keeps the upstream license and copyright notice and adds the Web/Desktop port, session ownership/release work, doctor tooling, documentation, and CI described in [docs/development-plan.md](docs/development-plan.md).
 
 No source code from `DRAG0NM/Pare-DSH` is included. That project is referenced only as an engineering-maturity benchmark (packaging, verification boundaries, documentation completeness); its code and visual design are not part of this repository.
 

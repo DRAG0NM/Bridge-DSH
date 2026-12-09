@@ -2,12 +2,12 @@
 
 [English](CONTRIBUTING.md) | 简体中文
 
-欢迎帮助改进 `dsh-mcp-bridge-web`。可复现的缺陷报告、文档、翻译、兼容性验证、测试和范围清晰的修复，都很有价值。
+欢迎帮助改进 Bridge-DSH。可复现的缺陷报告、文档、翻译、兼容性验证、测试和范围清晰的修复，都很有价值。
 
 ## 提交 Issue 前
 
-- 先搜索已有的 [Issue](https://github.com/DRAG0NM/dsh-mcp-bridge-web/issues)。
-- 提供桥接插件版本／commit、Harness 版本与 profile（`web`）、操作系统、Node.js 版本、MCP 客户端及版本。
+- 先搜索已有的 [Issue](https://github.com/DRAG0NM/Bridge-DSH/issues)。
+- 提供桥接插件版本／commit、Harness 版本与 profile（`web` 或 `desktop`）、操作系统、Node.js 版本、MCP 客户端及版本。
 - 说明预期与实际行为，再提供尽量小且安全的复现步骤。
 - 涉及文件修改、权限、取消任务或会话清理时，使用可丢弃的工作区和模拟数据。不要在真实会话历史上复现破坏性行为。
 - 从日志和截图中删除 token、供应商凭据、私密提示词、本机用户名、私密路径和敏感文件内容。只提供相关片段。

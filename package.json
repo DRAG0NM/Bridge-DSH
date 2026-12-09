@@ -1,24 +1,25 @@
 {
-  "name": "dsh-mcp-bridge-web",
+  "name": "bridge-dsh",
   "version": "0.3.0",
-  "description": "MCP bridge and in-app control panel for DeepSeek Harness Web: drive Harness agents from Claude Code or any MCP client over a local pipe, with model, provider, workspace and permission controls.",
+  "description": "Visible delegation control panel and TLS-pinned MCP bridge for DeepSeek Harness (Web & Desktop): drive Harness agents from Claude Code or Codex with model, provider, workspace, permission, and archive controls.",
   "private": true,
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/DRAG0NM/dsh-mcp-bridge-web.git"
+    "url": "git+https://github.com/DRAG0NM/Bridge-DSH.git"
   },
   "bugs": {
-    "url": "https://github.com/DRAG0NM/dsh-mcp-bridge-web/issues"
+    "url": "https://github.com/DRAG0NM/Bridge-DSH/issues"
   },
-  "homepage": "https://github.com/DRAG0NM/dsh-mcp-bridge-web#readme",
+  "homepage": "https://github.com/DRAG0NM/Bridge-DSH#readme",
   "keywords": [
     "deepseek-harness",
     "dsh",
     "dsh-plugin",
     "mcp",
-    "web"
+    "web",
+    "desktop"
   ],
   "engines": {
     "node": ">=22.19.0",

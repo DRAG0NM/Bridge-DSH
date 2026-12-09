@@ -1,12 +1,12 @@
-# 架构设计：dsh-mcp-bridge-web 0.3.0
+# 架构设计：Bridge-DSH 0.3.0
 
-本文是 `dsh-mcp-bridge-web` 的主架构设计稿。它描述**当前已实现并验证过的行为**，不把计划写成事实。适用版本：`0.3.0`；目标 Harness：`web` profile，`engines.dsh >=0.2.2-rc.1 <0.2.3`。
+本文是 Bridge-DSH 的主架构设计稿。它描述**当前已实现并验证过的行为**，不把计划写成事实。适用版本：`0.3.0`；目标 Harness：`web` 与 `desktop` profile（0.2.2+），`engines.dsh >=0.2.2-rc.1 <0.2.3`，同一份 `dist-package/` 双端通用。
 
 验证状态分三档，文中逐处标注：
 
 - **离线实测**：在仓库内 `npm run check` 覆盖（6 套离线测试 + 类型检查 + 打包 + 产物校验）。
-- **rc.5 隔离实测**：在临时 `DSH_HOME` 中安装、启动、MCP 调用与 Web 资源加载（2026-12-08，见 `docs/development-plan.md`）。
-- **未覆盖**：尚未验证的平台、客户端或依赖真实模型凭证的完整回合。
+- **rc.5 Web 隔离实测**：在临时 `DSH_HOME` 中安装、启动、MCP 调用、Web 资源加载与真实浏览器工具栏渲染（2026-12-08，见 `docs/development-plan.md`）。
+- **未覆盖**：`0.2.2+` Desktop 二进制、其他平台、真实模型凭证的完整回合等。
 
 ---
 
@@ -38,11 +38,11 @@ graph LR
     subgraph Local["本机"]
         R["stdio relay<br/>bin/stdio.mjs"]
         P["TLS 1.3 pinned pipe<br/>tls-pinned-v3"]
-        subgraph Host["dsh --profile web（Harness 宿主）"]
-            B["dsh-mcp-bridge-web<br/>host half: src/index.ts"]
+        subgraph Host["dsh --profile web / desktop（0.2.2+ Harness 宿主）"]
+            B["Bridge-DSH<br/>host half: src/index.ts"]
             A["Harness AgentRegistry<br/>live agents"]
             S["Session store / projections"]
-            W["Web shell + toolbar<br/>client half: src/client/index.tsx"]
+            W["Shell + toolbar（Style A）<br/>client half: src/client/index.tsx"]
         end
     end
     C -->|stdio JSON-RPC| R
@@ -66,6 +66,13 @@ graph LR
 | `src/session-files.ts` / `deletion.ts` | 存储根校验、活动读取、删除拒绝 | 实际删除 |
 | `src/doctor.ts` | 只读健康自检（`bridge_doctor`） | 自动修复 |
 | `src/client/index.tsx` | 工具栏与“…”菜单项；通过 `remote.settings` 读写配置 | 直接访问文件系统 |
+
+### 单包双端（方案一）
+
+- 一份 `dist-package/` 同时装进 `--profile web` 与 `--profile desktop`；不在构建期分叉。
+- manifest 声明 `dsh.client.platform: "web"`，`engines.dsh` 统一为 `>=0.2.2-rc.1 <0.2.3`；`cordis.patch.yml` 的 `id: mcp-bridge` 保持不变。
+- 0.2.2+ Desktop 与 0.2.2-rc.5 Web 共享同一前端（`lib/client.js`）与核心接口契约（agent/session/approval/permission 服务）；差异只应来自宿主提供的服务版本。
+- **验证边界**：本仓库只在 `0.2.2-rc.5` Web 上做了安装/管道/MCP/浏览器工具栏验证；**`0.2.2+` Desktop 二进制未在本机运行**，不能把“共享契约”写成桌面端已实测。
 
 ---
 
@@ -269,6 +276,13 @@ stateDiagram-v2
 - `bridge.log` 记录 token 生成、管道监听、任务生命周期、审批事件与配置冲突；注意日志可能含会话 ID 与工具名，分享前脱敏。
 - `harness_status` 适合快速读开关与模型；`bridge_doctor` 适合排查“为什么连不上/为什么任务没动”。
 
+### 工具栏 UI（Style A · Native Precision）
+
+- 位置：`shell.overlay` 的右下角浮动控制面板；收起时是 `MCP` 状态胶囊，展开后是模型/供应商/工作区/权限控件与归档入口。
+- 视觉：Style A · Native Precision——贴合 Harness 的克制排版与明暗主题，强调状态徽标与锁定约束，不使用第三方设计语言。
+- 实测：`0.2.2-rc.5` 隔离 Web 宿主中由协调侧用真实浏览器验证渲染、展开/收起、标签与开关切换，未出现 `.dmb-error` 错误条；实机截图见 [`docs/images/toolbar.png`](images/toolbar.png)。侧边栏会话“…”菜单项未单独点击验证。
+- 本文档不把该截图当作其他平台或其他主题的证明。
+
 ---
 
 ## 11. 验收标准
@@ -287,8 +301,9 @@ stateDiagram-v2
 | --- | --- |
 | 0.2.2-rc.1 离线全套（typecheck/build/6 套/verify-dist） | 已覆盖 |
 | 0.2.2-rc.5 隔离安装、启动、管道、MCP 14 工具、Web client 资源 200 | 已覆盖（2026-12-08） |
-| 真实浏览器中工具栏渲染与交互（`shell.overlay`、`MCP` 胶囊、弹窗、标签与开关切换无 `.dmb-error`） | 已覆盖（2026-12-08，`0.2.2-rc.5` 隔离 `DSH_HOME`；侧边栏“…”菜单未单独点击） |
+| Style A 工具栏真实浏览器渲染与交互（`shell.overlay`、`MCP` 胶囊、弹窗、标签与开关切换无 `.dmb-error`） | 已覆盖（2026-12-08，`0.2.2-rc.5` 隔离 `DSH_HOME`；实机图 `docs/images/toolbar.png`；侧边栏“…”菜单未单独点击） |
 | 带真实模型凭证的完整聊天回合 | **未覆盖**（隔离环境无凭证） |
+| `0.2.2+` Desktop 二进制安装/运行（同一 `dist-package/`） | **未覆盖**；与 Web 共享前端与核心契约，但未在本机实跑 |
 | macOS / Linux 真机、Windows 命名管道以外的系统集成 | **未覆盖** |
 | `test:official-storage` | **未覆盖**：仅面向旧 `0.2.1-rc.2` desktop 二进制 |
 | 跨进程永久删除 | **明确不支持** |
@@ -302,7 +317,9 @@ stateDiagram-v2
 3. **范围化 engines**：`engines.dsh` 被 DSH 的 `evaluatePluginCompatibility` 单独裁决；精确 `0.2.2-rc.1` 会拒绝 rc.5，故用 `>=0.2.2-rc.1 <0.2.3`（rc.1 与 rc.5 均已验证）。
 4. **截断元信息**：结果长度上限保护上下文，同时显式给出 `textTruncated/totalTextLength` 等字段，避免调用方误以为拿到全量。
 5. **`settling` 与 `status[]`**：取消后的收敛与“按 interrupted/failed 找回”是断线恢复的真实需求，状态过滤与收敛标志比反复轮询更可靠。
-6. **保留 `id: mcp-bridge`**：设置命名空间与既有用户的 `cordis.patch.yml` 兼容；只改包名，不动 id。
+6. **保留 `id: mcp-bridge`**：设置命名空间与既有用户的 `cordis.patch.yml` 兼容；改名只动 repo/package/brand，不动 id。
+7. **单包双端（方案一）**：0.2.2+ Web 与 Desktop 共用一份 `dist-package/`、同一前端与核心契约；用 `engines.dsh` 范围表达兼容窗口，而不是为两个 profile 分别构建。桌面端实机验证另行记录，不在本仓库越界声明。
+8. **Style A · Native Precision**：工具栏贴合宿主原生排版与主题，优先呈现“当前锁定约束 + 状态”，避免把控制面板做成独立视觉产品；验证以真实浏览器截图（`docs/images/toolbar.png`）为准。
 
 ---
 
@@ -312,3 +329,4 @@ stateDiagram-v2
 - Harness 官方包：`@deepseek-ai/dsh-agent`、`dsh-user-approval`、`dsh-permission-presets`、`dsh-session-projection`（`0.2.2-rc.1/rc.5`）。
 - 工程成熟度参照（**仅规范，不取设计**）：[`DRAG0NM/Pare-DSH`](https://github.com/DRAG0NM/Pare-DSH)。
 - 版本演进与实测记录：[`docs/development-plan.md`](development-plan.md)。
+- Style A 工具栏实机图：[`docs/images/toolbar.png`](images/toolbar.png)（`0.2.2-rc.5` Web，协调侧真实浏览器验证）。

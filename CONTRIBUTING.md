@@ -2,12 +2,12 @@
 
 English | [简体中文](CONTRIBUTING.zh-CN.md)
 
-Thanks for helping improve `dsh-mcp-bridge-web`. Useful contributions include reproducible bug reports, documentation, translations, compatibility checks, tests, and focused fixes.
+Thanks for helping improve Bridge-DSH. Useful contributions include reproducible bug reports, documentation, translations, compatibility checks, tests, and focused fixes.
 
 ## Before opening an issue
 
-- Search existing [issues](https://github.com/DRAG0NM/dsh-mcp-bridge-web/issues) first.
-- Include the bridge version/commit, Harness version and profile (`web`), operating system, Node.js version, and MCP client/version.
+- Search existing [issues](https://github.com/DRAG0NM/Bridge-DSH/issues) first.
+- Include the bridge version/commit, Harness version and profile (`web` or `desktop`), operating system, Node.js version, and MCP client/version.
 - Describe the expected and actual behavior, then provide the smallest safe reproduction you can.
 - Use a disposable workspace and synthetic data for tests involving file changes, permissions, cancellation, or session cleanup. Do not reproduce destructive behavior against your real session history.
 - Remove tokens, provider credentials, private prompts, local usernames, private paths, and sensitive file contents from logs and screenshots. Share only the relevant excerpt.

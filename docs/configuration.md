@@ -2,7 +2,7 @@
 
 English | [简体中文](configuration.zh-CN.md) | [README](../README.md)
 
-This page describes bridge **0.3.0** on the Harness **Web profile** (`engines.dsh >=0.2.2-rc.1 <0.2.3`). Use `harness_status` to inspect current configuration and storage health, `bridge_doctor` for a read-only self-check, and `list_models` for the choices currently permitted to the caller.
+This page describes bridge **0.3.0** for the Harness **`web` and `desktop` profiles** (0.2.2+, `engines.dsh >=0.2.2-rc.1 <0.2.3`). The same bundle and toolbar are used by both; the local verification in this repository is on `0.2.2-rc.5` Web, and a `0.2.2+` Desktop binary was not run locally. Use `harness_status` to inspect current configuration and storage health, `bridge_doctor` for a read-only self-check, and `list_models` for the choices currently permitted to the caller.
 
 ## Model selection
 

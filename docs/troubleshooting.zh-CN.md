@@ -4,7 +4,7 @@
 
 ## 先检查这些
 
-记录插件版本（`0.3.0` 或某个 commit）、Harness 版本与 profile（`web`）、Node 版本、操作系统和 MCP 客户端及版本。调用 `bridge_doctor`，并查看 `$DSH_HOME/mcp-bridge/bridge.log` 中相关的脱敏片段。不要共享 token 文件或整份私密会话存档。
+记录插件版本（`0.3.0` 或某个 commit）、Harness 版本与 profile（`web` 或 `desktop`）、Node 版本、操作系统和 MCP 客户端及版本。调用 `bridge_doctor`，并查看 `$DSH_HOME/mcp-bridge/bridge.log` 中相关的脱敏片段。不要共享 token 文件或整份私密会话存档。
 
 `bridge_doctor` 会报告 `status`、`issues[]`、存储根是否有效、端点／令牌是否可读、账本与 live 计数（owned／unowned-ledger／external）、任务计数、模型目录、权限／审批服务以及待删除状态。它绝不输出密钥。
 
@@ -12,7 +12,7 @@
 
 ## 客户端无法连接
 
-1. 确认目标 Harness Web 宿主正在运行（`dsh --profile web`），且插件已加载。
+1. 确认目标 Harness 宿主正在运行（`dsh --profile web` 或桌面应用），且插件已加载。
 2. 检查客户端是否指向真正的 `dist-package/bin/stdio.mjs`，同目录应有 `pipe-tls.mjs`。
 3. 确认客户端能够启动 Node 22.19+；图形应用的 `PATH` 可能不同。
 4. 确认中转脚本与 Harness 使用一致的账号、`DSH_HOME`、端点和 token 配置。
@@ -30,7 +30,8 @@ DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断。�
 - 如确需为某一对版本承担风险，显式授权：
 
   ```sh
-  dsh plugin --profile web allow-version dsh-mcp-bridge-web@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
+  # 换成你使用的 profile（web 或 desktop）
+  dsh plugin --profile web allow-version bridge-dsh@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
   ```
 
   豁免按“精确插件版本 + 精确运行时版本”生效；任一版本变化后要重新授予。不要手改 profile 绕过检查。
@@ -83,7 +84,7 @@ DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断。�
 
 有。Harness 官方项目包含 CLI、headless、SDK、ACP 和 web 相关使用方式。本桥接现在面向 `web` profile，用 `dsh plugin --profile web add …` 安装，这是当前文档的主路径。
 
-具体命令请以你所运行版本的官方 Harness CLI 文档为准。其他 profile 或后台宿主需要单独的配置与兼容性验证，不能从 Web profile 的安装步骤直接推定可用。
+具体命令请以你所运行版本的官方 Harness CLI 文档为准。后台宿主或本文档之外的 profile 需要单独的配置与兼容性验证，不能从这些 profile 安装步骤直接推定可用。
 
 ## 免费吗？能绕过 Claude 或 Codex 额度吗？
 
@@ -91,6 +92,6 @@ DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断。�
 
 ## 适合我吗？
 
-如果你已经使用 Harness、经常把边界清楚的任务交出去，并希望有可见的模型／权限控制和可继续、可释放的会话，这个流程更有价值。如果只需要一次直接模型调用，额外的插件、构建和运行中的 Web 宿主可能没有必要。
+如果你已经使用 Harness、经常把边界清楚的任务交出去，并希望有可见的模型／权限控制和可继续、可释放的会话，这个流程更有价值。如果只需要一次直接模型调用，额外的插件、构建和运行中的 Harness 宿主可能没有必要。
 
 尚未解决的问题可使用[缺陷模板](../.github/ISSUE_TEMPLATE/bug_report.md)，并参阅[贡献指南](../CONTRIBUTING.zh-CN.md)。安全问题遵循 [SECURITY.md](../SECURITY.md#安全说明)，不要公开利用细节。

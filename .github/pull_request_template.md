@@ -12,6 +12,7 @@ Related issue / 关联 Issue：
 
 - Package/version or `engines.dsh` change? / 包名、版本或 `engines.dsh` 是否变化：
 - Does it change any public MCP tool or return field? / 是否改变公开 MCP 工具或返回字段：
+- Profile impact (`web` / `desktop`, single bundle)? / profile 影响（`web` / `desktop`，单包双端）：
 
 ## Verification / 验证
 

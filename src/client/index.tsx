@@ -1,5 +1,5 @@
 /**
- * dsh-mcp-bridge — client face.
+ * bridge-dsh — client face.
  *
  * - Bottom-right floating toolbar (`shell.overlay`): MCP switch, single-model /
  *   provider mode, model + reasoning effort, default workspace, auto-approve,
@@ -202,7 +202,7 @@ export function apply(ctx: Context): void {
 
   ctx.effect(() => {
     const tag = document.createElement('style')
-    tag.dataset.plugin = 'dsh-mcp-bridge'
+    tag.dataset.plugin = 'bridge-dsh'
     tag.textContent = STYLE
     document.head.appendChild(tag)
     return () => {
@@ -263,6 +263,17 @@ function permissionLabel(preset?: string): string {
   return ({ 'read-only': '仅可查看', 'workspace-write': '工作区访问', 'danger-full-access': '完全权限' } as Record<string, string>)[preset ?? ''] ?? preset ?? '读取中…'
 }
 
+function BridgeMark() {
+  return (
+    <svg className="dmb-mark" width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="2" y="2" width="20" height="20" rx="5.5" stroke="currentColor" strokeOpacity="0.28" strokeWidth="1.6" />
+      <circle cx="7.5" cy="12" r="2.3" fill="#4D6BFE" />
+      <circle cx="16.5" cy="12" r="2.3" fill="#16A34A" />
+      <line x1="9.8" y1="12" x2="14.2" y2="12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: ToolbarProps) {
   const catalog = useBridge(s => s.catalog)
   const permissions = useBridge(s => s.permissions)
@@ -271,6 +282,7 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
   const saving = useBridge(s => s.saving)
   const workspaces = useWorkspaces?.(s => s.items) ?? []
   const [open, setOpen] = useState(false)
+  const [showDetails, setShowDetails] = useState(false)
   const root = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -305,17 +317,40 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
   const summary = mode === 'single'
     ? modelLabel(catalog, singleProvider, singleModel)
     : (providerGroup?.name ?? providerId) || '未选择供应商'
+  const routeBadge = mode === 'single'
+    ? '单模型锁定'
+    : settings?.providerAllowOverrides ? '允许调用方选模' : '供应商锁定'
+  const activePreset = settings?.newSessionPermission && settings.newSessionPermission !== 'default'
+    ? settings.newSessionPermission
+    : permissions?.defaultPreset
+  const permBadge = activePreset ? `新会话: ${permissionLabel(activePreset)}` : '权限读取中'
+  const isFullAccess = settings?.newSessionPermission === 'danger-full-access'
 
   return (
     <div className="dmb-root" ref={root}>
       {open && (
         <div className="dmb-panel" role="dialog" aria-label="DeepSeek Harness MCP">
           <div className="dmb-row dmb-head">
-            <span className="dmb-title">MCP 桥接</span>
-            <label className="dmb-switch" title="开启后 Claude Code 可通过 MCP 调用 Harness">
+            <div className="dmb-brand">
+              <BridgeMark />
+              <span className="dmb-title">MCP 桥接</span>
+              <span className={enabled ? 'dmb-state-pill dmb-state-pill-on' : 'dmb-state-pill'}>
+                <span className="dmb-state-dot" aria-hidden="true" />
+                <span>{enabled ? '就绪' : '已关闭'}</span>
+              </span>
+            </div>
+            <label className="dmb-switch" title="开启后外部 MCP 客户端可调用 Harness">
               <input type="checkbox" role="switch" checked={enabled} disabled={!settings} onChange={e => void save({ enabled: e.target.checked })} />
               <span>{enabled ? '已开启' : '已关闭'}</span>
             </label>
+          </div>
+
+          <div className="dmb-strip">
+            <span className="dmb-chip">{routeBadge}</span>
+            <span className={isFullAccess ? 'dmb-chip dmb-chip-warn' : 'dmb-chip'}>{permBadge}</span>
+            <button type="button" className="dmb-info-btn" aria-expanded={showDetails} onClick={() => setShowDetails(v => !v)}>
+              {showDetails ? '收起说明' : '边界说明'}
+            </button>
           </div>
 
           <div className="dmb-tabs" role="tablist">
@@ -331,7 +366,10 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
           {mode === 'single' ? (
             <>
               <label className="dmb-field">
-                <span>模型</span>
+                <div className="dmb-field-head">
+                  <span>模型</span>
+                  <span className="dmb-field-hint">已锁定</span>
+                </div>
                 <select value={`${singleProvider}\u0000${singleModel}`} disabled={!catalog || !settings}
                   onChange={e => {
                     const [provider, model] = e.target.value.split('\u0000')
@@ -349,7 +387,10 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
               </label>
               {efforts.length > 0 && (
                 <label className="dmb-field">
-                  <span>推理等级</span>
+                  <div className="dmb-field-head">
+                    <span>推理等级</span>
+                    <span className="dmb-field-hint">已锁定</span>
+                  </div>
                   <select value={effortValue} disabled={!settings} onChange={e => void save({ singleEffort: e.target.value })}>
                     {efforts.map(effort => <option key={effort.id} value={effort.id}>{effort.name}</option>)}
                   </select>
@@ -359,7 +400,10 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
           ) : (
             <>
               <label className="dmb-field">
-                <span>供应商</span>
+                <div className="dmb-field-head">
+                  <span>供应商</span>
+                  <span className="dmb-field-hint">始终锁定</span>
+                </div>
                 <select value={providerId} disabled={!catalog || !settings}
                   onChange={e => void save({ providerId: e.target.value, providerDefaultModel: '', providerDefaultEffort: '' })}>
                   {!providerGroup && <option value={providerId}>{providerId || '请选择'}</option>}
@@ -367,7 +411,10 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
                 </select>
               </label>
               <label className="dmb-field">
-                <span>默认模型</span>
+                <div className="dmb-field-head">
+                  <span>默认模型</span>
+                  <span className="dmb-field-hint">{settings?.providerAllowOverrides ? '可覆盖' : '已锁定'}</span>
+                </div>
                 <select value={providerDefault} disabled={!providerGroup || !settings}
                   onChange={e => void save({ providerDefaultModel: e.target.value, providerDefaultEffort: '' })}>
                   {providerGroup?.models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
@@ -375,7 +422,10 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
               </label>
               {providerEfforts.length > 0 && (
                 <label className="dmb-field">
-                  <span>默认推理等级</span>
+                  <div className="dmb-field-head">
+                    <span>默认推理等级</span>
+                    <span className="dmb-field-hint">{settings?.providerAllowOverrides ? '可覆盖' : '已锁定'}</span>
+                  </div>
                   <select value={providerEffort} disabled={!settings} onChange={e => void save({ providerDefaultEffort: e.target.value })}>
                     {providerEfforts.map(effort => <option key={effort.id} value={effort.id}>{effort.name}</option>)}
                   </select>
@@ -386,12 +436,14 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
                   onChange={e => void save({ providerAllowOverrides: e.target.checked })} />
                 <span>允许调用方选择模型/推理等级</span>
               </label>
-              <p className="dmb-note">默认关闭：上面的模型和等级成为任务约束。开启后允许在此供应商范围内明确选择。</p>
             </>
           )}
 
           <label className="dmb-field">
-            <span>默认工作区</span>
+            <div className="dmb-field-head">
+              <span>默认工作区</span>
+              <span className="dmb-field-hint">可由参数指定</span>
+            </div>
             <select value={settings?.defaultWorkspace ?? ''} disabled={!settings}
               onChange={e => void save({ defaultWorkspace: e.target.value })}>
               <option value="">（未设置，需调用方指定）</option>
@@ -400,7 +452,10 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
           </label>
 
           <label className="dmb-field">
-            <span>新建 MCP 会话权限</span>
+            <div className="dmb-field-head">
+              <span>新建 MCP 会话权限</span>
+              <span className="dmb-field-hint">仅新会话</span>
+            </div>
             <select value={settings?.newSessionPermission ?? 'default'} disabled={!settings || !permissions}
               onChange={e => void save({ newSessionPermission: e.target.value as NewSessionPermission, approvalMode: 'inherit' })}>
               <option value="default">Harness 新会话默认（{permissionLabel(permissions?.defaultPreset)}）</option>
@@ -408,10 +463,28 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
                 disabled={!permissions?.options.some(option => option.value === preset)}>{permissionLabel(preset)}</option>)}
             </select>
           </label>
-          <p className="dmb-note">与对话框使用同一权限预设，同时控制沙箱与审批。只影响新建 MCP 会话；续聊和恢复保留会话已有权限。单次允许不会被记为持续授权。</p>
-          {settings?.newSessionPermission === 'danger-full-access' && <p className="dmb-note">完全权限按 Harness 的同名预设执行，允许的文件与命令操作可超出工作区。</p>}
-          {settings?.approvalMode !== 'inherit' && settings?.approvalMode && <p className="dmb-note">旧版独立审批策略仍保留；选择新会话权限后将改用完整权限预设。现有会话不会被改写。</p>}
-          {settings?.autoApprove && <p className="dmb-note">旧“自动批准”配置已停用（原实现实际是拒绝）；请选择新会话权限，现有会话仍保留自己的权限。</p>}
+
+          {showDetails && (
+            <div className="dmb-callout">
+              与对话框使用同一权限预设，同时控制沙箱与审批；仅影响新建 MCP 会话，续聊和恢复保留已有权限。单次允许不会被记为持续授权。
+              {mode === 'provider' && !settings?.providerAllowOverrides ? ' 供应商模式下默认模型与等级当前作为锁定约束生效。' : ''}
+            </div>
+          )}
+          {isFullAccess && (
+            <div className="dmb-callout dmb-callout-warn">
+              完全权限按 Harness 同名预设执行，允许的文件与命令操作可超出当前工作区。
+            </div>
+          )}
+          {settings?.approvalMode !== 'inherit' && settings?.approvalMode && (
+            <div className="dmb-callout dmb-callout-warn">
+              旧版独立审批策略仍保留；重选新会话权限后将改用完整权限预设，现有会话不会被改写。
+            </div>
+          )}
+          {settings?.autoApprove && (
+            <div className="dmb-callout dmb-callout-warn">
+              旧“自动批准”配置已停用（原实现实际为拒绝）；请使用上方新会话权限预设。
+            </div>
+          )}
 
           <CleanupSection autoCleanupDays={settings?.autoCleanupDays} cleanupStatus={settings?.cleanupStatus} defaultWorkspace={settings?.defaultWorkspace}
             workspaces={workspaces} saveDays={settings ? days => void save({ autoCleanupDays: days }) : undefined} sendCommand={sendCommand} />

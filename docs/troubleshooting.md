@@ -4,7 +4,7 @@ English | [简体中文](troubleshooting.zh-CN.md) | [README](../README.md)
 
 ## Start here
 
-Record the bridge version (`0.3.0` or a commit), Harness version and profile (`web`), Node version, operating system, and MCP client/version. Call `bridge_doctor` and read the relevant, redacted portion of `$DSH_HOME/mcp-bridge/bridge.log`. Never share the token file or a complete private session archive.
+Record the bridge version (`0.3.0` or a commit), Harness version and profile (`web` or `desktop`), Node version, operating system, and MCP client/version. Call `bridge_doctor` and read the relevant, redacted portion of `$DSH_HOME/mcp-bridge/bridge.log`. Never share the token file or a complete private session archive.
 
 `bridge_doctor` reports `status`, `issues[]`, storage-root validity, endpoint/token readability, ledger/live counts (owned / unowned-ledger / external), task counts, model catalog, permission/approval services, and pending deletions. It never prints the secret.
 
@@ -12,7 +12,7 @@ When upgrading an older installation with pending deletions, read [Cleanup limit
 
 ## The client cannot connect
 
-1. Confirm the intended Harness Web host is running (`dsh --profile web`) and the plugin loaded.
+1. Confirm the intended Harness host is running (`dsh --profile web` or the desktop app) and the plugin loaded.
 2. Check the client points to the actual `dist-package/bin/stdio.mjs`, with `pipe-tls.mjs` beside it.
 3. Confirm the client can launch Node 22.19+; GUI applications may have a different `PATH`.
 4. Confirm the relay and Harness use the same account, `DSH_HOME`, endpoint, and token configuration.
@@ -30,7 +30,8 @@ DSH evaluates `engines.dsh` from the built `dist-package/package.json`. The curr
 - If you deliberately accept the risk for an exact pair, grant it explicitly:
 
   ```sh
-  dsh plugin --profile web allow-version dsh-mcp-bridge-web@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
+  # Use the profile you run (web or desktop)
+  dsh plugin --profile web allow-version bridge-dsh@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
   ```
 
   Exemptions are per exact plugin version and runtime version; re-grant after either changes. Do not hand-edit profile files to bypass the check.
@@ -83,7 +84,7 @@ Automatic archival preserves logs, cache, ledger, and workspace accounting and u
 
 Yes. The official Harness project includes CLI, headless, SDK, ACP, and web-related workflows. This bridge targets the `web` profile and is installed with `dsh plugin --profile web add …`; that is the documented main path now.
 
-See the official Harness CLI documentation for the release you run. A different profile or a background host would need its own configuration and compatibility validation; it is not established by the Web-profile instructions.
+See the official Harness CLI documentation for the release you run. A background host or a profile other than the one documented here would need its own configuration and compatibility validation; it is not established by these profile instructions.
 
 ## Is it free? Does it bypass Claude or Codex quotas?
 
@@ -91,6 +92,6 @@ No fixed savings or free inference are promised. The bridge delegates work to th
 
 ## Is this the right workflow for me?
 
-It is most useful when you already use Harness, repeatedly delegate bounded work, and want visible model/permission controls plus reusable, releasable sessions. If you only need a single direct model call, the additional plugin, build, and running Web host may be unnecessary overhead.
+It is most useful when you already use Harness, repeatedly delegate bounded work, and want visible model/permission controls plus reusable, releasable sessions. If you only need a single direct model call, the additional plugin, build, and running Harness host may be unnecessary overhead.
 
 For unresolved issues, use the [bug template](../.github/ISSUE_TEMPLATE/bug_report.md) and the [contribution guide](../CONTRIBUTING.md). For security problems, follow [SECURITY.md](../SECURITY.md) without posting exploit details publicly.

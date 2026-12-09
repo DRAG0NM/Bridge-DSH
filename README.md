@@ -1,127 +1,110 @@
-# dsh-mcp-bridge-web
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/en/banner-light.svg">
+    <img src="docs/images/en/banner-light.svg" alt="Bridge-DSH — Visible delegation control panel and TLS-pinned MCP bridge for DeepSeek Harness" width="100%">
+  </picture>
+</p>
 
-English | [简体中文](README.zh-CN.md)
+<p align="center">
+  <b>English</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a>
+</p>
 
-> **This repository is the DeepSeek Harness Web-profile port of [FishCityBee/dsh-mcp-bridge](https://github.com/FishCityBee/dsh-mcp-bridge) (MIT).** It targets the `web` profile on Harness **0.2.2-rc.1 through 0.2.2-rc.5** (`engines.dsh >=0.2.2-rc.1 <0.2.3`). Where this page and the historical desktop notes differ, this page wins.
+<p align="center">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-4D6BFE?style=flat-square&labelColor=1F2328">
+  <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
+  <img alt="Profiles" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
+  <img alt="MCP Tools" src="https://img.shields.io/badge/MCP%20tools-14-16A34A?style=flat-square&labelColor=1F2328">
+  <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/DRAG0NM/Bridge-DSH/ci.yml?style=flat-square&label=CI&labelColor=1F2328">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
+</p>
 
-```sh
-git clone https://github.com/DRAG0NM/dsh-mcp-bridge-web.git
-cd dsh-mcp-bridge-web
-npm ci
-npm run build
-dsh plugin --profile web add "/absolute/path/to/dsh-mcp-bridge-web/dist-package"
-# restart `dsh web`, then register dist-package/bin/stdio.mjs in your MCP client
-```
+Bridge-DSH exposes DeepSeek Harness agents to Claude Code, Codex, and other MCP clients over a local TLS-pinned pipe, paired with an in-app bottom-right toolbar where you lock the provider, model, workspace, and new-session permissions.
 
-**Status at 0.3.0 (2026-12-08):** `npm run check` is green on the offline suite (type check, build, six test suites, dist verification). The plugin was installed, loaded, and exercised over the pinned pipe on an isolated **0.2.2-rc.5** host; its bottom-right Web toolbar (`MCP` pill, popover dialog, mode tabs, archive section, and enable toggle) was also rendered and interacted with in a real browser against that isolated host without UI errors. Not yet verified here: a real authenticated model round (the isolated home had no provider credentials), the sidebar session menu entry in a live session list, and macOS/Linux real hosts. See [verification boundaries](docs/development-plan.md#4-未覆盖项诚实清单).
+Originally ported from [FishCityBee/dsh-mcp-bridge](https://github.com/FishCityBee/dsh-mcp-bridge) (MIT), it targets DeepSeek Harness **0.2.2+** (`engines.dsh >=0.2.2-rc.1 <0.2.3`) with one bundle for both the `web` and `desktop` profiles.
 
-A visible control panel for Claude Code and Codex delegation to DeepSeek Harness. Choose the model, provider, workspace, and new-session permissions in the Harness Web toolbar; inspect task state through MCP; find, continue, release, and archive the resulting sessions.
+> Third-party project, not affiliated with DeepSeek, Anthropic, or OpenAI. Harness APIs and MCP clients still change between releases; check the compatibility notes before upgrading.
 
-> Third-party, unofficial integration. Not affiliated with or endorsed by DeepSeek, Anthropic, or OpenAI. Harness interfaces and MCP clients can change; check the compatibility notes before upgrading.
+> **Archive-only maintenance:** permanent deletion stays disabled across all plugin entry points. `autoCleanupDays` only archives idle MCP-created sessions using Harness's non-stopping option, keeps all session files, and leaves old pending-delete records untouched. See [maintenance boundaries](docs/troubleshooting.md#cleanup-limitation-and-pending-deletions).
 
-> **Archive-only maintenance:** permanent deletion is disabled in every plugin entry point. The compatible `autoCleanupDays` setting archives eligible MCP-created sessions, keeps their files, and uses the official non-stopping option; `0` turns automatic archival off. Old pending-delete files are retained unchanged and never executed. See [maintenance boundaries](docs/troubleshooting.md#cleanup-limitation-and-pending-deletions).
+## At a glance
 
-## Why this bridge?
+<p align="center">
+  <img src="docs/images/toolbar.png" alt="Bridge-DSH bottom-right control toolbar inside DeepSeek Harness Web" width="100%">
+</p>
+<p align="center"><sub>Bottom-right control panel in DeepSeek Harness Web 0.2.2-rc.5: status badge, locked constraints, mode switch, workspace/permission selectors, and archive controls.</sub></p>
 
-- **Delegate selectively.** Send a narrow review, summary, documentation task, or investigation to Harness, then bring the result back to your main agent.
-- **Keep responsibility clear.** The main agent still scopes the task, checks the result, and integrates useful work.
-- **Keep controls visible.** Use Harness's Web toolbar for task constraints and its conversations for context; use MCP status/results to inspect execution rather than relying on a silent handoff.
-- **Manage repeated delegation.** Find task IDs after a disconnect, continue managed sessions, release a bridge-owned idle agent, and archive conversations you want to keep.
+## Why keep a control panel inside Harness?
 
-Delegation can reduce the amount of work the main model performs, but it does not guarantee a fixed quota reduction, lower total cost, or faster completion. DeepSeek or your chosen provider can still charge for delegated work, and coordination, retries, and review still consume resources. See [choosing and measuring delegated tasks](docs/delegation.md).
-
-## How it fits together
-
-1. Claude Code, Codex, or another compatible MCP client sends a tool request.
-2. `bin/stdio.mjs` relays it over a local named pipe/socket (TLS 1.3 with token-derived pins) to the plugin running in the Harness `web` profile.
-3. A Harness agent uses the configured provider, workspace, and execution permissions.
-4. The client receives the task result for review and further work.
-
-The architecture, trust boundaries, session-ownership state machine, and error taxonomy are documented in [docs/design.md](docs/design.md).
-
-**A local bridge does not mean local model inference.** Prompts and relevant workspace content may be sent to the provider configured in Harness. Check your provider's terms and your own data-sharing permissions before delegating private material.
+- **Bound the model and provider in one place.** Lock a single model/reasoning effort, or lock a provider with optional per-call overrides. Callers cannot silently switch away from what you set in the UI.
+- **Keep permissions explicit.** New-session presets (`read-only`, `workspace-write`, `danger-full-access`, or Harness default) only apply to newly created `[MCP]` sessions. Existing or resumed conversations keep their own permissions, and approvals stay one-shot.
+- **Resume across restarts without losing context.** Idle `[MCP]` sessions reloaded by Harness after a restart or touched in the Web UI can still be continued when their route and approval policy match, instead of failing immediately with `CONFIG_CONFLICT`.
+- **Inspect and recover long work.** Tasks persist locally (`tasks.json`) for 7 days, report progress notifications every 30s, expose `bridge_doctor` for read-only diagnostics, and let you release idle bridge-owned handles with `release_session`.
 
 ## Quick start
 
-Bridge version: **0.3.0**. Requires Node.js **22.19+**, npm, and a DeepSeek Harness install that provides the `web` profile (the verified range is `>=0.2.2-rc.1 <0.2.3`).
+Requirements: Node.js **22.19+**, npm, Git, and DeepSeek Harness **0.2.2-rc.1 .. 0.2.2-rc.5**.
 
 ```sh
-git clone https://github.com/DRAG0NM/dsh-mcp-bridge-web.git
-cd dsh-mcp-bridge-web
+git clone https://github.com/DRAG0NM/Bridge-DSH.git
+cd Bridge-DSH
 npm ci
 npm run build
-npm run check     # optional: type check, build, six offline suites, dist verification
 ```
 
-Install the built bundle into the Web profile, then restart `dsh web`:
+Install `dist-package/` into the Harness profile you use (`web` or `desktop`):
 
 ```sh
-dsh plugin --profile web add "/absolute/path/to/dsh-mcp-bridge-web/dist-package"
-dsh --profile web
+# Web profile
+dsh plugin --profile web add "/absolute/path/to/Bridge-DSH/dist-package"
+
+# Desktop profile (0.2.2+ desktop build)
+dsh plugin --profile desktop add "/absolute/path/to/Bridge-DSH/dist-package"
 ```
 
-Register the relay in the client you use, with its absolute path:
+Restart Harness (`dsh web` or the desktop app), then register the stdio relay in your MCP client:
 
 ```sh
 # Claude Code
-claude mcp add --transport stdio --scope user dsh-harness -- node "C:/path/to/dsh-mcp-bridge-web/dist-package/bin/stdio.mjs"
+claude mcp add --transport stdio --scope user dsh-harness -- node "/absolute/path/to/Bridge-DSH/dist-package/bin/stdio.mjs"
 
 # Codex
-codex mcp add dsh-harness -- node "C:/path/to/dsh-mcp-bridge-web/dist-package/bin/stdio.mjs"
+codex mcp add dsh-harness -- node "/absolute/path/to/Bridge-DSH/dist-package/bin/stdio.mjs"
 ```
 
-Ask the client to call `harness_status`, `bridge_doctor`, `list_models`, and `list_workspaces` before starting a task. Then try one small task with no file changes. Model tasks can incur provider charges. See [installation, client timeouts, and upgrade steps](docs/installation.md) for complete instructions.
+Open the bottom-right **MCP** pill in Harness, verify it is turned on, pick a default workspace, and check `harness_status`, `bridge_doctor`, and `list_models` from your client before running a task.
 
-## Controls that matter
+## Exposed MCP tools (14)
 
-- **Model constraints:** single-model mode locks provider/model/effort. Provider mode also locks model/effort unless the user enables caller overrides; the provider stays locked.
-- **Execution evidence:** requested and effective model selections are separate. `effectiveSelection` is populated only after the bridge observes a request, and does not prove provider acceptance or billing.
-- **Permissions:** new-session presets use Harness's official permission service; that selector leaves existing sessions unchanged. Full access is a high-risk option, not a setup requirement.
-- **Session ownership:** the bridge holds an `AgentHandle` only for agents it created or resumed (`owned`). A live session it does not own can be reused read-only when its route and approval policy match; `release_session` refuses to dispose it (`UNOWNED_LIVE_SESSION`). Subagent sessions are not continuable.
-- **Task lifecycle:** start, wait, inspect, find (including by status), and cancel tasks. Client disconnects are separate from task cancellation; cancellation cannot undo completed effects.
-- **Sessions:** continue bridge-managed conversations, release idle bridge-owned agents, and archive/unarchive sessions. Automatic maintenance only archives; permanent deletion is unavailable.
+| Group | Tools | What they do |
+|---|---|---|
+| Diagnostics & discovery | `harness_status`, `bridge_doctor`, `list_models`, `list_workspaces` | Inspect bridge config, run read-only storage/pipe/catalog health checks, list allowed models and workspaces |
+| Task execution | `run_task`, `start_task`, `wait_task`, `get_task`, `list_tasks`, `cancel_task` | Run sync or background tasks, wait with progress updates, filter tasks by `status`, observe `settling` / truncation metadata, cancel work |
+| Session lifecycle | `list_sessions`, `release_session`, `manage_sessions`, `delete_session` | Inspect `owned` / `liveStatus` flags, unload idle bridge-owned handles, batch archive/unarchive (permanent deletion always refuses) |
 
-The default connection uses a local pipe/socket with the stdio relay, without opening a TCP port. Optional HTTP is off by default. Update the plugin and the entire relay together; 0.3.0 uses `tls-pinned-v3` and does not fall back to older handshakes.
+## How connections and permissions work
 
-## MCP tools
+1. Your MCP client launches `dist-package/bin/stdio.mjs` over stdio.
+2. The relay authenticates to the host plugin over a local Windows named pipe or Unix domain socket using mutually pinned TLS 1.3 keys derived from `$DSH_HOME/harness-mcp-token.txt` (`tls-pinned-v3`; optional HTTP stays off by default).
+3. Client-side MCP tool approval and Harness execution approval are separate layers: allowing a client to call `run_task` does not bypass Harness tool/sandbox approvals inside the delegated session.
 
-14 tools: `harness_status`, `bridge_doctor`, `list_models`, `list_workspaces`, `list_sessions`, `release_session`, `run_task`, `start_task`, `wait_task`, `get_task`, `list_tasks`, `cancel_task`, `delete_session`, and `manage_sessions`. Task results carry truncation metadata (`textTruncated`/`totalTextLength`, `toolCallsTruncated`/`totalToolCalls`); `list_tasks` filters by `status[]` and reports `settling`. The full contract is in [docs/usage.md](docs/usage.md#tool-reference).
+## Verification status
+
+- **Offline gate (`npm run check`):** passes on `0.2.2-rc.1` (`tsc -p .`, `build.mjs`, `smoke`, `units`, `regression`, `pipe-security`, `recheck`, `maintenance`, and `scripts/verify-dist.mjs`). CI runs this on both `ubuntu-latest` and `windows-latest` (Node 22).
+- **Isolated `0.2.2-rc.5` Web host:** verified `dsh plugin --profile web add`, server startup, TLS-pinned stdio relay, 14 MCP tools, `harness_status` / `bridge_doctor` / `list_models` / `list_workspaces`, Web client loading, and real-browser `shell.overlay` toolbar rendering and toggles with no UI errors.
+- **Not run locally:** a full model/tool round with live provider credentials, clicking the sidebar session `...` menu entry, a `0.2.2+` Desktop binary, and macOS/Linux real hosts. Details live in [docs/development-plan.md](docs/development-plan.md).
 
 ## Documentation
 
-- [Installation and Claude Code / Codex setup](docs/installation.md)
-- [Configuration, model defaults, and permission boundaries](docs/configuration.md)
-- [Tool reference, task recovery, session ownership, and maintenance](docs/usage.md)
-- [Troubleshooting and FAQ](docs/troubleshooting.md)
-- [Architecture and design decisions](docs/design.md)
-- [Development history and compatibility matrix](docs/development-plan.md)
-- [Delegating useful work](docs/delegation.md)
-- [Third-party notices](THIRD_PARTY_NOTICES.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security and responsible reporting](SECURITY.md)
+- [Installation and client setup](docs/installation.md)
+- [Configuration, model locking, and permissions](docs/configuration.md)
+- [Tool reference, session ownership, and recovery](docs/usage.md)
+- [Troubleshooting and maintenance boundaries](docs/troubleshooting.md)
+- [Architecture and design specification](docs/design.md) · [Development plan and verification matrix](docs/development-plan.md)
+- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-## Permission boundaries
-
-There are two separate decisions: whether your MCP client may call a bridge tool, and whether the Harness agent may perform an operation. Client-side MCP approval is not a replacement for Harness execution approval. Choosing a workspace does not by itself sandbox an agent.
-
-Start in a disposable workspace with a small, read-only task. Keep credentials out of prompts, screenshots, and issue reports. Review substantive results before accepting changes. Back up important session data. Plugin deletion stays disabled until an official safe cross-process deletion boundary is available.
-
-## Compatibility and verification
-
-This bridge relies on version-specific Harness APIs and storage behavior. It targets `engines.dsh >=0.2.2-rc.1 <0.2.3`; other Harness versions, alternate profiles, and all client/platform combinations are not implied to be supported.
-
-What has actually been run:
-
-- `0.2.2-rc.1`: the full offline gate (`npm run check`: type check, build, six suites, `scripts/verify-dist.mjs`).
-- `0.2.2-rc.5`: isolated `DSH_HOME` install (`dsh plugin --profile web add …`), startup, pinned pipe, 14 MCP tools, `harness_status`/`bridge_doctor`/`list_models`/`list_workspaces`, Web root 200, served `dsh-mcp-bridge-web/client.js`, and real-browser `shell.overlay` toolbar rendering/toggling with no UI errors.
-- Not run here: a real authenticated model/tool round, the sidebar session menu item in a live session list, and macOS/Linux real hosts.
-
-Historical maintainer records remain in Chinese: [reliability changes](docs/audit-2026-10-17.md), [desktop transport checks](docs/desktop-2026-10-18.md), [new-session permission checks](docs/ui-permissions-2026-10-18.md), and the [0.2.4 maintenance notes](docs/recheck-0.2.4.md). They describe older versions; the current verification state is in [docs/development-plan.md](docs/development-plan.md).
-
-## Contribute
-
-Bug reports, compatibility checks, translations, and focused pull requests are welcome in English or Chinese. Please read the [contribution guide](CONTRIBUTING.md), and keep secrets and private session content out of public reports. CI runs `npm ci` and `npm run check` on Ubuntu and Windows with Node 22.
+Historical records from the 0.2.x desktop baseline remain in Chinese: [audit-2026-10-17](docs/audit-2026-10-17.md), [desktop-2026-10-18](docs/desktop-2026-10-18.md), [ui-permissions-2026-10-18](docs/ui-permissions-2026-10-18.md), and [recheck-0.2.4](docs/recheck-0.2.4.md).
 
 ## License
 
-[MIT](LICENSE). Upstream attribution and dependency licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for upstream attribution and bundled dependency notices.

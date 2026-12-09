@@ -110,13 +110,16 @@ export function CleanupSection({ autoCleanupDays, cleanupStatus, defaultWorkspac
 
           <div className="dmb-divider" />
 
-          <label className="dmb-field">
+          <div className="dmb-field-head">
             <span>批量处理工作区</span>
+            <span className="dmb-field-hint">仅归档</span>
+          </div>
+          <label className="dmb-field">
             <select value={target} onChange={e => { setWorkspace(e.target.value); setNotice(null) }}>
               {workspaces.map(w => <option key={w.workspaceId} value={w.workspaceId} title={w.path}>{w.title}</option>)}
             </select>
           </label>
-          <p className="dmb-note">手动批量归档会请求停止会话活动并取消置顶；活动中的 MCP 任务会拒绝处理。请先确认工作已结束。</p>
+          <p className="dmb-note">自动与手动维护均为仅归档（保留会话文件与账本）；永久删除在当前版本不可用。</p>
           <div className="dmb-row">
             <select className="dmb-grow" value={action} onChange={e => { setAction(e.target.value as BatchAction); setNotice(null) }}>
               <option value="archive">归档</option>
