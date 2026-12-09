@@ -16,7 +16,7 @@
   <img alt="Licence" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
-Déléguer du travail de code depuis Claude Code ou Codex vers un runtime d'agent externe tourne vite court : le client change silencieusement de modèle ou de répertoire en cours d'exécution, une tâche longue se bloque sur une approbation invisible ou perd sa progression lors d'une coupure de transport, et un rechargement de l'hôte transforme les sessions actives en `CONFIG_CONFLICT`.
+Déléguer du travail de code depuis Antigravity, Claude Code ou Codex vers un runtime d'agent externe tourne vite court : le client change silencieusement de modèle ou de répertoire en cours d'exécution, une tâche longue se bloque sur une approbation invisible ou perd sa progression lors d'une coupure de transport, et un rechargement de l'hôte transforme les sessions actives en `CONFIG_CONFLICT`.
 
 **Bridge-DSH** intègre un panneau de contrôle natif en bas à droite de DeepSeek Harness (Réglages, Tâches, Diagnostic) et l'expose via un tube TLS 1.3 à authentification mutuelle (`tls-pinned-v3`). Le routage des modèles, l'espace de travail par défaut et les permissions des nouvelles sessions se verrouillent à un seul endroit ; l'interface web permet de suivre la file, les approbations et les autodiagnostics en direct, d'annuler une tâche, de libérer un handle inactif et de reprendre une session après redémarrage — le tout depuis un unique `dist-package/` pour les profils `web` et `desktop` (`0.2.2+`).
 
@@ -97,12 +97,40 @@ dsh plugin --profile desktop add @drag0nm/bridge-dsh
 Redémarrez Harness (`dsh web` ou l'application de bureau), puis enregistrez le relais stdio installé dans votre client MCP (adaptez `~/.dsh` si vous utilisez un `DSH_HOME` personnalisé) :
 
 ```sh
+# Antigravity (exemple profil Web)
+agy mcp add dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
+
 # Claude Code (exemple profil Web)
 claude mcp add --transport stdio --scope user dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
 
 # Codex (exemple profil Web)
 codex mcp add dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
 ```
+
+<details>
+<summary><b>Antigravity <code>mcp_config.json</code> : délai d'expiration et outils eager (facultatif)</b></summary>
+
+`agy mcp add` n'écrit que la commande stdio ; `timeoutSeconds` et `tools.<name>.eager` s'ajoutent à la main dans `~/.gemini/config/mcp_config.json` (ou `<workspace>/.agents/mcp_config.json`) et sont conservés lors des `agy mcp disable` / `enable`. Avec la limite de 180 s par appel d'Antigravity par défaut, augmentez `timeoutSeconds` (par exemple `600`, ou `-1`) ou associez `start_task` à `wait_task(timeoutSec: 150)`.
+
+```json
+{
+  "mcpServers": {
+    "dsh-harness": {
+      "command": "node",
+      "args": ["/chemin/absolu/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"],
+      "timeoutSeconds": 600,
+      "tools": {
+        "harness_status": { "eager": true },
+        "bridge_doctor": { "eager": true },
+        "start_task": { "eager": true },
+        "wait_task": { "eager": true }
+      }
+    }
+  }
+}
+```
+
+</details>
 
 Ouvrez la pastille **MCP** en bas à droite de Harness, vérifiez que l'interrupteur est actif, choisissez un espace de travail par défaut, puis appelez d'abord `harness_status`, `bridge_doctor` et `list_models` pour confirmer la connexion avant de lancer des tâches.
 
@@ -131,7 +159,7 @@ dsh plugin --profile web add "/chemin/absolu/Bridge-DSH/dist-package"
 <summary><b>Référence des outils et comportement à l'exécution</b></summary>
 
 - **Diagnostic et découverte :** `harness_status` renvoie l'état de l'interrupteur, le mode modèle/fournisseur, les réglages d'approbation et de permission, la configuration d'archivage et les erreurs de démarrage ou de stockage. `bridge_doctor` effectue des contrôles en lecture seule sur la racine de stockage, le tube, le point de terminaison et le jeton, les sessions, les modèles, les services et les enregistrements en attente de suppression, sans jamais afficher de secret. `list_models` liste les fournisseurs et modèles autorisés sous le verrou actif ; `list_workspaces` liste les espaces de travail Harness et signale celui par défaut.
-- **Exécution de tâches et vues compactes :** `run_task` bloque jusqu'à la fin, `start_task` rend la main immédiatement. `wait_task` accepte `timeoutSec` (maximum conseillé `300` ; un dépassement n'annule jamais la tâche et renvoie `nextAction: "wait_task"` tant qu'elle est active). `wait_any` revient dès que l'un des `taskIds[]` se termine, les autres continuant. `get_task` lit l'état courant sans bloquer, `list_tasks` filtre par `activeOnly` / `status[]` / `limit` et expose `settling`, `cancel_task` demande l'annulation. Avec `verbose: false`, la réponse contient `taskPreview` et `result.recentTools` au lieu de `task` et `result.toolCalls` complets (`run_task`, `wait_task` et `get_task` valent `true` par défaut ; `wait_any` et `get_session_result` valent `false`).
+- **Exécution de tâches et vues compactes :** `run_task` bloque jusqu'à la fin, `start_task` rend la main immédiatement. `wait_task` accepte `timeoutSec`, à garder sous le délai d'expiration par appel de votre client (par exemple `150` avec la limite par défaut de `180 s`, et généralement `<= 300` ; un dépassement n'annule jamais la tâche et renvoie `nextAction: "wait_task"` tant qu'elle est active). `wait_any` accepte `timeoutSec` selon la même règle et revient dès que l'un des `taskIds[]` se termine, les autres continuant. `get_task` lit l'état courant sans bloquer, `list_tasks` filtre par `activeOnly` / `status[]` / `limit` et expose `settling`, `cancel_task` demande l'annulation. Avec `verbose: false`, la réponse contient `taskPreview` et `result.recentTools` au lieu de `task` et `result.toolCalls` complets (`run_task`, `wait_task` et `get_task` valent `true` par défaut ; `wait_any` et `get_session_result` valent `false`).
 - **Cycle de vie des sessions :** `list_sessions` indique `owned`, `live` et `liveStatus` par espace de travail. `release_session` libère un handle inactif détenu par le pont et laisse les fichiers de session intacts. `get_session_result` renvoie le dernier résumé de tâche, l'état en direct ou le statut `disk-only`. `manage_sessions` prévisualise puis exécute des archivages et désarchivages réversibles ; `delete_session` protège les fichiers de session et refuse toujours la suppression définitive (`PERMANENT_DELETE_UNSUPPORTED`).
 - **Transport et couches d'approbation :** un échec `TRANSPORT` unique est retenté une fois automatiquement après un court délai (`transportRetries: 1`) ; deux échecs consécutifs marquent la tâche `failed`. L'approbation des outils MCP côté client et l'approbation d'exécution Harness restent deux couches distinctes : autoriser `run_task` ne contourne jamais le bac à sable ni les validations Harness. Modifier un réglage hôte hors barre d'outils (par exemple `maxConcurrentTasks`, `2` par défaut) recharge le plugin et annule les tâches qu'il détient tout en détachant le travail non détenu en `interrupted`.
 

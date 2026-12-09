@@ -1,6 +1,6 @@
 // Offline smoke test: loads the built host face with a fake Harness ctx, then
 // drives it through bin/stdio.mjs over the local pipe with the real MCP SDK client.
-import { mkdtemp, mkdir, stat, utimes, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -234,6 +234,9 @@ const sessionDir = async id => {
   return dir
 }
 const exists = path => stat(path).then(() => true, () => false)
+const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+const serverVersion = client.getServerVersion()
+check('server version matches package.json', serverVersion?.name === pkg.name && serverVersion?.version === pkg.version, serverVersion)
 
 const listed = (await client.listTools()).tools
 const tools = listed.map(t => t.name).sort()

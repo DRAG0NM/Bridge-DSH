@@ -1,6 +1,6 @@
-# 架构设计：Bridge-DSH 0.3.0
+# 架构设计：Bridge-DSH 0.3.1
 
-本文是 Bridge-DSH（`@drag0nm/bridge-dsh`）的主架构设计稿。适用版本：`0.3.0`；目标 Harness：`web` 与 `desktop` profile（0.2.2+），`engines.dsh >=0.2.2-rc.1 <0.2.3`，同一份 `dist-package/` 双端通用。
+本文是 Bridge-DSH（`@drag0nm/bridge-dsh`）的主架构设计稿。适用版本：`0.3.1`；目标 Harness：`web` 与 `desktop` profile（0.2.2+），`engines.dsh >=0.2.2-rc.1 <0.2.3`，同一份 `dist-package/` 双端通用。
 
 验证与覆盖说明：
 
@@ -14,7 +14,7 @@
 
 ### 目标
 
-1. 让 Claude Code / Codex 等 MCP 客户端在**本机**驱动 DeepSeek Harness 中的智能体，并获得可检查的任务状态与结果。
+1. 让 Antigravity / Claude Code / Codex 等 MCP 客户端在**本机**驱动 DeepSeek Harness 中的智能体，并获得可检查的任务状态与结果。
 2. 把模型、供应商、工作区、新会话权限等控制放在 Harness 的 Web 工具栏中，MCP 调用方默认只能使用这些约束。
 3. 会话可续跑、可接管（只读接管）、可释放、可归档；任务可等待、可找回、可取消。
 4. 对不能安全做的事**保守拒绝**，并把拒绝原因写清楚。
@@ -32,7 +32,7 @@
 
 ```mermaid
 graph LR
-    subgraph Client["MCP 客户端（Claude Code / Codex / 其他）"]
+    subgraph Client["MCP 客户端（Antigravity / Claude Code / Codex / 其他）"]
         C[MCP client]
     end
     subgraph Local["本机"]

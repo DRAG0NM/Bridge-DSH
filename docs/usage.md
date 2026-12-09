@@ -2,7 +2,7 @@
 
 English | [简体中文](usage.zh-CN.md) | [README](../README.md)
 
-This page documents bridge **0.3.0** for Harness **`web` and `desktop` profiles** (0.2.2+). Both profiles expose the same 16 tools; the local verification in this repository is on `0.2.2-rc.5` Web. For model/approval configuration see [configuration](configuration.md); for architecture and ownership invariants see [design](design.md).
+This page documents bridge **0.3.1** for Harness **`web` and `desktop` profiles** (0.2.2+). Both profiles expose the same 16 tools; the local verification in this repository is on `0.2.2-rc.5` Web. For model/approval configuration see [configuration](configuration.md); for architecture and ownership invariants see [design](design.md).
 
 ## First task
 
@@ -94,12 +94,12 @@ The truncation metadata is authoritative: a missing marker means the value was n
 
 The bridge does not impose a duration-based task cancellation. MCP clients can still time out or disconnect. Progress is sent at roughly 30-second intervals when the client supplies an MCP progress token; a client may choose not to display it.
 
-For clients with short call limits:
+For clients with bounded per-call timeouts (regardless of whether you use Antigravity, Claude Code, or Codex):
 
 1. Call `start_task` once and save its `taskId`.
-2. Call `wait_task` with a timeout shorter than the client's call timeout, for example `{"taskId":"<returned task ID>","timeoutSec":45}`. Keep a single wait at or below 300 seconds.
+2. Call `wait_task` with a `timeoutSec` below your client's per-call timeout, for example `{"taskId":"<returned task ID>","timeoutSec":150}` under Antigravity's default 180s call limit (or raise `timeoutSeconds` in `mcp_config.json`, `tool_timeout_sec` in Codex, or `timeout` in Claude Code). Keep a single wait at or below 300 seconds.
 3. If the task is still active, wait again when appropriate. Avoid tight `get_task` polling.
-4. To watch several tasks in one call, pass their IDs to `wait_any`; it returns as soon as one finishes, with compact views of finished tasks and brief rows for the pending ones. Its timeout does not cancel them.
+4. To watch several tasks in one call, pass their IDs to `wait_any` with a `timeoutSec` inside your client's call limit; it returns as soon as one finishes, with compact views of finished tasks and brief rows for the pending ones. Its timeout does not cancel them.
 5. To read a result later, or from a client that only has the session, call `get_session_result` with the `sessionId`. It is read-only and defaults to the compact view; `verbose: true` returns the full one. A session that exists only on disk returns `status: "disk-only"` with `result: null`.
 6. A single request that fails with `TRANSPORT` is retried once after a short backoff, keeping work already completed. Two consecutive `TRANSPORT` failures end the task as `failed`.
 

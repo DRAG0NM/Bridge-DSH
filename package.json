@@ -1,7 +1,7 @@
 {
   "name": "@drag0nm/bridge-dsh",
-  "version": "0.3.0",
-  "description": "Visible delegation control panel and TLS-pinned MCP bridge for DeepSeek Harness (Web & Desktop): drive Harness agents from Claude Code or Codex with model, provider, workspace, permission, and archive controls.",
+  "version": "0.3.1",
+  "description": "Visible delegation control panel and TLS-pinned MCP bridge for DeepSeek Harness (Web & Desktop): drive Harness agents from Antigravity, Claude Code, or Codex with model, provider, workspace, permission, and archive controls.",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -20,6 +20,7 @@
     "dsh-plugin",
     "mcp",
     "mcp-server",
+    "antigravity",
     "claude-code",
     "codex",
     "ai-agent",

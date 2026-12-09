@@ -16,7 +16,7 @@
   <img alt="License" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
-Delegating coding work from Claude Code or Codex into an external agent runtime breaks down fast when clients silently swap models mid-run, background tasks stall on invisible approvals or drop on a transport blip, and a host reload turns active sessions into `CONFIG_CONFLICT`.
+Delegating coding work from Antigravity, Claude Code, or Codex into an external agent runtime breaks down fast when clients silently swap models mid-run, background tasks stall on invisible approvals or drop on a transport blip, and a host reload turns active sessions into `CONFIG_CONFLICT`.
 
 **Bridge-DSH** places a native bottom-right control panel (`Settings`, `Tasks`, `Doctor`) directly inside DeepSeek Harness behind a mutually pinned local TLS 1.3 pipe (`tls-pinned-v3`). You lock routing, workspace defaults, and new-session permissions in one place, inspect live tasks or cancel and release handles right in the browser, and continue idle `[MCP]` sessions across restarts—delivered from a single `dist-package/` bundle for both `web` and `desktop` profiles (`0.2.2+`).
 
@@ -97,12 +97,40 @@ dsh plugin --profile desktop add @drag0nm/bridge-dsh
 Restart Harness (`dsh web` or the desktop app), then register the stdio relay in your MCP client (substitute `~/.dsh` if your `DSH_HOME` is custom):
 
 ```sh
+# Antigravity (Web profile example)
+agy mcp add dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
+
 # Claude Code (Web profile example)
 claude mcp add --transport stdio --scope user dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
 
 # Codex (Web profile example)
 codex mcp add dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
 ```
+
+<details>
+<summary><b>Antigravity <code>mcp_config.json</code> timeout &amp; eager tools (optional)</b></summary>
+
+`agy mcp add` writes the stdio command, while `timeoutSeconds` and `tools.<name>.eager` are edited manually in `~/.gemini/config/mcp_config.json` (or `<workspace>/.agents/mcp_config.json`) and preserved across `agy mcp disable` / `enable`. With Antigravity's default 180s call limit, raise `timeoutSeconds` (e.g. `600`, or `-1`) or pair `start_task` with `wait_task(timeoutSec: 150)`.
+
+```json
+{
+  "mcpServers": {
+    "dsh-harness": {
+      "command": "node",
+      "args": ["/path/to/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"],
+      "timeoutSeconds": 600,
+      "tools": {
+        "harness_status": { "eager": true },
+        "bridge_doctor": { "eager": true },
+        "start_task": { "eager": true },
+        "wait_task": { "eager": true }
+      }
+    }
+  }
+}
+```
+
+</details>
 
 Open the bottom-right **MCP** pill in Harness, confirm the bridge switch is on, pick a default workspace, and verify connectivity with `harness_status`, `bridge_doctor`, and `list_models`.
 
@@ -131,7 +159,7 @@ dsh plugin --profile web add "/absolute/path/to/Bridge-DSH/dist-package"
 <summary><b>Tool reference &amp; runtime behavior</b></summary>
 
 - **Diagnostics &amp; discovery:** `harness_status` returns switch state, model/provider mode, approval/permission settings, archive config, and startup/storage errors. `bridge_doctor` runs read-only checks on storage root, pipe/endpoint/token, sessions, models, services, and pending-delete records without printing secrets. `list_models` lists permitted providers/models under the active lock; `list_workspaces` lists Harness workspaces and marks the default.
-- **Task execution &amp; compact views:** `run_task` blocks until completion and `start_task` returns immediately. `wait_task` accepts `timeoutSec` (recommended max `300`; a timeout never cancels the task and returns `nextAction: "wait_task"` while active). `wait_any` returns as soon as one of `taskIds[]` finishes while others keep running. `get_task` reads current state non-blockingly, `list_tasks` filters by `activeOnly` / `status[]` / `limit` and exposes `settling`, and `cancel_task` requests cancellation. Passing `verbose: false` returns `taskPreview` + `result.recentTools` instead of full `task` + `result.toolCalls` (`run_task`, `wait_task`, `get_task` default to `true`; `wait_any` and `get_session_result` default to `false`).
+- **Task execution &amp; compact views:** `run_task` blocks until completion and `start_task` returns immediately. `wait_task` accepts `timeoutSec` (keep it below your client's per-call timeout—such as `150` under a default `180s` limit and typically `<= 300`; a timeout never cancels the task and returns `nextAction: "wait_task"` while active). `wait_any` accepts `timeoutSec` under the same rule and returns as soon as one of `taskIds[]` finishes while others keep running. `get_task` reads current state non-blockingly, `list_tasks` filters by `activeOnly` / `status[]` / `limit` and exposes `settling`, and `cancel_task` requests cancellation. Passing `verbose: false` returns `taskPreview` + `result.recentTools` instead of full `task` + `result.toolCalls` (`run_task`, `wait_task`, `get_task` default to `true`; `wait_any` and `get_session_result` default to `false`).
 - **Session lifecycle:** `list_sessions` reports `owned`, `live`, and `liveStatus` flags per workspace. `release_session` disposes an idle bridge-owned handle and leaves session files intact. `get_session_result` returns the latest task summary, live state, or `disk-only` status. `manage_sessions` previews and executes reversible archive/unarchive actions; `delete_session` keeps session files protected and always refuses permanent deletion (`PERMANENT_DELETE_UNSUPPORTED`).
 - **Transport &amp; approval layers:** A single `TRANSPORT` failure retries once automatically after a short backoff (`transportRetries: 1`); two consecutive failures mark the task `failed`. Client-side MCP tool approval and Harness execution approval stay separate layers—allowing `run_task` never bypasses Harness sandbox or approval gates. Changing non-toolbar host settings (such as `maxConcurrentTasks`, default `2`) reloads the plugin and cancels held tasks while detaching unowned work as `interrupted`.
 

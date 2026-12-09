@@ -16,7 +16,7 @@
   <img alt="License" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
-把代码任务从 Claude Code 或 Codex 委派给外部智能体时，最头疼的是三件事：上游客户端私自切模型或换目录跑偏、长任务跑一半遇到隐形审批卡死或瞬断丢进度、Harness 重启重载后原有会话接不回来直接报错。
+把代码任务从 Antigravity（反重力）、Claude Code 或 Codex 委派给外部智能体时，最头疼的是三件事：上游客户端私自切模型或换目录跑偏、长任务跑一半遇到隐形审批卡死或瞬断丢进度、Harness 重启重载后原有会话接不回来直接报错。
 
 **Bridge-DSH** 在 DeepSeek Harness 右下角直接嵌了一套原生控制面板（设置、任务、诊断），并通过本地双向认证的 TLS 1.3 管道（`tls-pinned-v3`）对外暴露服务。模型路线、工作区和新建权限全部锁在控制面入口，网页端实时可观测队列、审批状态与自检结果，并支持单键取消、释放空闲句柄及跨重启续跑——同一份 `dist-package/` 产物同时适配 `web` 与 `desktop` 双端（`0.2.2+`）。
 
@@ -97,12 +97,40 @@ dsh plugin --profile desktop add @drag0nm/bridge-dsh
 重启 Harness（`dsh web` 或桌面端），随后把已安装插件目录下的 stdio 中转脚本注册进你的 MCP 客户端（若自定义了 `DSH_HOME`，将 `~/.dsh` 换成实际路径）：
 
 ```sh
+# Antigravity（以 Web profile 为例）
+agy mcp add dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
+
 # Claude Code（以 Web profile 为例）
 claude mcp add --transport stdio --scope user dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
 
 # Codex（以 Web profile 为例）
 codex mcp add dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
 ```
+
+<details>
+<summary><b>Antigravity <code>mcp_config.json</code> 超时与常用工具预设（可选）</b></summary>
+
+`agy mcp add` 仅写入 stdio 启动命令；`timeoutSeconds` 与 `tools.<name>.eager` 需在 `~/.gemini/config/mcp_config.json`（或 `<workspace>/.agents/mcp_config.json`）中手动补充，后续执行 `agy mcp disable` / `enable` 会保留这两个字段。若保持 Antigravity 默认 180 秒单次调用超时，建议用 `start_task` 配合 `wait_task(timeoutSec: 150)`，或按需调高 `timeoutSeconds`（如 `600` 或 `-1`）：
+
+```json
+{
+  "mcpServers": {
+    "dsh-harness": {
+      "command": "node",
+      "args": ["/绝对路径/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"],
+      "timeoutSeconds": 600,
+      "tools": {
+        "harness_status": { "eager": true },
+        "bridge_doctor": { "eager": true },
+        "start_task": { "eager": true },
+        "wait_task": { "eager": true }
+      }
+    }
+  }
+}
+```
+
+</details>
 
 打开 Harness 右下角 **MCP** 胶囊确认开关已开启、选好默认工作区，并在客户端先调用 `harness_status`、`bridge_doctor` 与 `list_models` 确认连通后再派发任务。
 
@@ -131,7 +159,7 @@ dsh plugin --profile web add "/绝对路径/Bridge-DSH/dist-package"
 <summary><b>工具速查与运行机制说明</b></summary>
 
 - **诊断与查询**：`harness_status` 返回开关状态、模型／供应商锁、审批与权限预设、自动归档及启动或存储异常；`bridge_doctor` 对存储根、管道与端点、令牌可读性、会话账本、模型目录、服务依赖及待删除历史做只读自检（不输出密钥）；`list_models` 按当前锁范围列出可用模型；`list_workspaces` 列出可用工作区并标记默认项。
-- **任务执行与精简视图**：`run_task` 阻塞等待终态，`start_task` 立即返回；`wait_task` 建议单次 `timeoutSec` 不超过 `300` 秒（超时不取消任务，仍在跑时附带 `nextAction: "wait_task"`）；`wait_any` 等待 `taskIds[]` 中任一任务完成而其余继续运行；`get_task` 非阻塞读取当前快照；`list_tasks` 支持 `activeOnly` / `status[]` / `limit` 与 `settling` 标记；`cancel_task` 请求取消。传入 `verbose: false` 时以 `taskPreview` 和 `result.recentTools` 替代完整正文与调用列表（`run_task`、`wait_task`、`get_task` 默认 `true`，`wait_any` 与 `get_session_result` 默认 `false`）。
+- **任务执行与精简视图**：`run_task` 阻塞等待终态，`start_task` 立即返回；`wait_task` 建议传入低于客户端单次调用超时的 `timeoutSec`（如默认 180 秒超时的客户端传 `150`，通常不超过 `300` 秒；超时不取消任务，仍在跑时附带 `nextAction: "wait_task"`）；`wait_any` 同样建议将 `timeoutSec` 设在客户端调用超时之内（超时未完成附带 `nextAction: "wait_any"`），等待 `taskIds[]` 中任一任务完成而其余继续运行；`get_task` 非阻塞读取当前快照；`list_tasks` 支持 `activeOnly` / `status[]` / `limit` 与 `settling` 标记；`cancel_task` 请求取消。传入 `verbose: false` 时以 `taskPreview` 和 `result.recentTools` 替代完整正文与调用列表（`run_task`、`wait_task`、`get_task` 默认 `true`，`wait_any` 与 `get_session_result` 默认 `false`）。
 - **会话生命周期**：`list_sessions` 展示各工作区会话的 `owned`、`live` 与 `liveStatus`；`release_session` 释放空闲的自有 live 句柄并保留文件与账本；`get_session_result` 只读获取会话最近结果或 `disk-only` 状态；`manage_sessions` 支持预览后批量归档与取消归档；`delete_session` 默认执行归档保护，所有永久删除请求均安全拒绝（`PERMANENT_DELETE_UNSUPPORTED`）。
 - **传输重试与双层审批**：单次请求若以 `TRANSPORT` 瞬时失败结束，桥接会在短暂退避后自动重试 1 次（`transportRetries: 1`），连续两次失败才判为 `failed`。客户端允许调用 MCP 工具与 Harness 内部工具／沙箱审批相互独立，不会绕过你在工具栏或会话里设定的权限边界；在工具栏之外修改宿主配置（如 `maxConcurrentTasks`，默认 `2`）会触发插件重载并取消当前持有任务（非自有任务则 detach 为 `interrupted`），请在无活动任务时调整。
 

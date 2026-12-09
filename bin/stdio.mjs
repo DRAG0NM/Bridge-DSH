@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// stdio <-> DeepSeek Harness pipe relay for MCP clients (Claude Code).
+// stdio <-> DeepSeek Harness pipe relay for MCP clients (Antigravity, Claude Code, Codex).
 // Dependency-free: authenticates with the token file, then forwards bytes both ways.
 //
 // Env overrides: DSH_HOME, DSH_MCP_BRIDGE_PIPE, DSH_MCP_BRIDGE_TOKEN, DSH_MCP_BRIDGE_WAIT_MS.

@@ -2,7 +2,7 @@
  * dsh-mcp-bridge — host face.
  *
  * Runs an MCP (Streamable HTTP) server inside DeepSeek Harness so an external
- * client (Claude Code) can hand tasks to Harness agents. Provider / model /
+ * clients (such as Antigravity, Claude Code, or Codex) can hand tasks to Harness agents. Provider / model /
  * reasoning effort / default workspace / auto-approve are volatile config
  * fields edited live by the client-face toolbar through `ctx.remote.settings`,
  * so a toolbar change never restarts this plugin or interrupts running tasks.
@@ -37,6 +37,19 @@ import { readJson } from './persistence.ts'
 import { samePath } from './paths.ts'
 import { PERMANENT_DELETE_SUPPORTED, PERMANENT_DELETE_MESSAGE, refusePermanentDelete } from './deletion.ts'
 import { collectDoctorReport } from './doctor.ts'
+import { readFileSync } from 'node:fs'
+
+const BRIDGE_PACKAGE = (() => {
+  try {
+    const raw = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+    return {
+      name: typeof raw.name === 'string' && raw.name ? raw.name : '@drag0nm/bridge-dsh',
+      version: typeof raw.version === 'string' && raw.version ? raw.version : '0.0.0',
+    }
+  } catch {
+    return { name: '@drag0nm/bridge-dsh', version: '0.0.0' }
+  }
+})()
 
 export const name = 'mcp-bridge'
 export const inject = ['llm', 'agents', 'agentPresets', 'workspaceRegistry', 'sessionPersistence', 'permissionPresets']
@@ -127,7 +140,7 @@ interface TaskRuntime {
   detach?: () => void
 }
 
-/** How often a waiting MCP call emits a progress notification (keeps Claude Code's idle timer alive). */
+/** How often a waiting MCP call emits a progress notification (keeps the client's idle timer alive). */
 const PROGRESS_INTERVAL_MS = Number(process.env.DSH_MCP_BRIDGE_PROGRESS_MS) || 30_000
 /** How often a running task's session is sampled for progress / approval state. */
 const MONITOR_INTERVAL_MS = Number(process.env.DSH_MCP_BRIDGE_MONITOR_MS) || 5_000
@@ -764,7 +777,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   /**
    * Block until the task finishes, the optional timeout passes, or the client
    * gives up — never cancelling the task. Emits progress notifications so
-   * Claude Code's idle timer keeps the call alive.
+   * the client's idle timer keeps the call alive.
    */
   async function waitFor(record: StoredTask, extra: any, timeoutSec?: number): Promise<void> {
     await waitForAny([record], extra, timeoutSec)
@@ -1486,7 +1499,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   }
 
   function buildServer(): McpServer {
-    const server = new McpServer({ name: '@drag0nm/bridge-dsh', version: '0.3.0' })
+    const server = new McpServer({ name: BRIDGE_PACKAGE.name, version: BRIDGE_PACKAGE.version })
     server.tool('harness_status', '查看 Harness MCP 桥接状态：开关、模式、锁定模型/供应商、默认工作区、自动批准', {}, async () => {
       try { return text(await status()) } catch (error) { return failure(String(error)) }
     })
@@ -1510,20 +1523,21 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     server.tool('release_session', '释放本插件拥有的空闲 live 会话；不关闭或接管其他组件拥有的会话', { sessionId: z.string() },
       ({ sessionId }) => guarded(() => releaseSession(sessionId)))
     server.tool('run_task',
-      '让 Harness 智能体执行任务，并一直等到它完成后返回结果（不会因为耗时长而被取消）。'
-      + '调用会阻塞：Claude Code 超过 2 分钟会自动转为后台任务并在完成时通知你，不需要也不应该轮询。'
-      + '期间每 30 秒发送进度（含是否在等待用户在 Harness 中审批）。若调用被中断，用返回或 list_tasks 中的 taskId 调 wait_task 继续等待。',
+      '让 Harness 智能体执行任务并阻塞等待结果；客户端超时或断连不会取消后台任务。'
+      + '期间每 30 秒发送进度通知（含是否正在 Harness 中等待审批）。'
+      + '适合短任务或已放宽单次调用超时的客户端；预计耗时超过 2–3 分钟时建议改用 start_task 配合 wait_task。'
+      + '若等待被客户端超时中断，可通过 list_tasks 找回 taskId 后调 wait_task 继续等待，勿用 get_task 反复轮询。',
       { ...taskShape, verbose: z.boolean().optional() },
       (args, extra) => guarded(async () => {
         const record = await launch(args)
         await waitFor(record, extra)
         return taskView(record, args.verbose ?? true)
       }))
-    server.tool('start_task', '在后台启动 Harness 任务并立即返回 taskId。之后用 wait_task 等待结果（一次阻塞调用，不要用 get_task 反复轮询）', taskShape,
+    server.tool('start_task', '在后台启动 Harness 任务并立即返回 taskId（推荐用于长任务或存在单次调用超时限制的客户端）。之后用 wait_task 分段阻塞等待结果，不要用 get_task 反复轮询', taskShape,
       args => guarded(async () => taskView(await launch(args))))
-    server.tool('wait_task', '阻塞等待任务完成并返回结果。建议单次等待不超过 300 秒；超时不会取消任务，可用同一 taskId 再次 wait_task。timeoutSec 省略则一直等待', {
+    server.tool('wait_task', '阻塞等待任务完成并返回结果；超时或断连不会取消后台任务，可用同一 taskId 再次 wait_task。建议传入低于客户端单次调用超时的 timeoutSec（如默认 180 秒超时的客户端传 150，通常不超过 300）；省略则一直等待', {
       taskId: z.string(),
-      timeoutSec: z.number().optional().describe('建议单次不超过 300 秒；超时不取消任务，可用同一 taskId 再次 wait_task'),
+      timeoutSec: z.number().optional().describe('单次等待上限（秒）。建议设在客户端调用超时之内（如 150–300）；超时不取消任务，可用同一 taskId 再次 wait_task'),
       verbose: z.boolean().optional(),
     }, ({ taskId, timeoutSec, verbose }, extra) => guarded(async () => {
       const record = findTask(taskId)
@@ -1532,8 +1546,8 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     }))
     server.tool('get_task', '立即返回任务当前状态与进度（不等待）', { taskId: z.string(), verbose: z.boolean().optional() },
       ({ taskId, verbose }) => guarded(async () => taskView(findTask(taskId), verbose ?? true)))
-    server.tool('wait_any', '等待任一任务结束；超时或断开不会取消后台任务', {
-      taskIds: z.array(z.string()).min(1), timeoutSec: z.number().optional(), verbose: z.boolean().optional(),
+    server.tool('wait_any', '阻塞等待多个任务中的任一任务结束并返回结果，其余任务继续在后台运行；超时或断连不会取消后台任务。建议传入低于客户端调用超时的 timeoutSec（如 150–300），全部未完成时返回 timedOut: true 与 nextAction: "wait_any"', {
+      taskIds: z.array(z.string()).min(1), timeoutSec: z.number().optional().describe('单次等待上限（秒），建议设在客户端调用超时之内（如 150–300）'), verbose: z.boolean().optional(),
     }, ({ taskIds, timeoutSec, verbose }, extra) => guarded(async () => {
       const records = [...new Set(taskIds)].map(findTask)
       await waitForAny(records, extra, timeoutSec)

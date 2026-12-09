@@ -4,7 +4,7 @@
 
 ## 先检查这些
 
-记录插件版本（`0.3.0` 或某个 commit）、Harness 版本与 profile（`web` 或 `desktop`）、Node 版本、操作系统和 MCP 客户端及版本。调用 `bridge_doctor`，并查看 `$DSH_HOME/mcp-bridge/bridge.log` 中相关的脱敏片段。不要共享 token 文件或整份私密会话存档。
+记录插件版本（`0.3.1` 或某个 commit）、Harness 版本与 profile（`web` 或 `desktop`）、Node 版本、操作系统和 MCP 客户端及版本。调用 `bridge_doctor`，并查看 `$DSH_HOME/mcp-bridge/bridge.log` 中相关的脱敏片段。不要共享 token 文件或整份私密会话存档。
 
 `bridge_doctor` 会报告 `status`、`issues[]`、存储根是否有效、端点／令牌是否可读、账本与 live 计数（owned／unowned-ledger／external）、任务计数、模型目录、权限／审批服务以及待删除状态。它绝不输出密钥。
 
@@ -31,7 +31,7 @@ DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断。�
 
   ```sh
   # 换成你使用的 profile（web 或 desktop）
-  dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
+  dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.1 --dsh-version 0.2.2-rc.5 --accept-risk
   ```
 
   豁免按“精确插件版本 + 精确运行时版本”生效；任一版本变化后要重新授予。不要手改 profile 绕过检查。
@@ -50,9 +50,12 @@ DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断。�
 
 新会话选择器只影响以后新建的会话，改变它不会扩大已有会话权限。`never` 会拒绝需要审批的操作，不是自动批准模式。不要仅为去掉提示就选择完全权限。
 
-## 调用超时或没有显示进度
+## 调用超时或没有显示进度（Antigravity / Claude Code / Codex）
 
-通过 `list_tasks` 或 `get_task` 检查底层任务是否仍在活动，再使用 `wait_task`，不要直接重复提交。单次工具时间较短的客户端可以用 `start_task` 配合有上限的等待。进度显示依赖客户端支持以及 MCP progress token。
+先通过 `list_tasks` 或 `get_task` 检查底层任务是否仍在活动，再用 `wait_task` 继续等待，不要直接重复提交。
+
+- **Antigravity** 默认单次工具调用超时为 180 秒；超时中断不会取消 Harness 中的后台任务。先调用 `list_tasks`（可带 `activeOnly: true` 或 `status: ["running", "waiting_approval", "interrupted"]`）找回 `taskId`，再用 `wait_task(taskId, timeoutSec: 150)` 分段接续等待，或在 `mcp_config.json` 中调高 `timeoutSeconds`。
+- **Claude Code** 或 **Codex** 可配合 `start_task` 与有上限的 `wait_task`，或调整各自客户端的超时配置。进度显示依赖客户端支持以及 MCP progress token。
 
 客户端超时、桥接等待上限和取消任务是三件事，详见[长任务说明](usage.zh-CN.md#长任务断线与取消)。
 
@@ -72,7 +75,7 @@ DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断。�
 
 ## 清理限制与待删除队列
 
-**0.3.0 拒绝插件内所有永久删除执行。** `confirm: true`、预览令牌、工具栏、旧 mailbox 命令或自动维护都不能绕过。如需永久删除，请在官方应用或工具中自行检查、手动处理；相关删除流程不在本次验证范围，不提供 `rm` 绕过办法。
+**0.3.1 拒绝插件内所有永久删除执行。** `confirm: true`、预览令牌、工具栏、旧 mailbox 命令或自动维护都不能绕过。如需永久删除，请在官方应用或工具中自行检查、手动处理；相关删除流程不在本次验证范围，不提供 `rm` 绕过办法。
 
 `autoCleanupDays` 现在只控制自动归档，`0` 关闭。旧 `pending-deletes.json` 保持原始字节，不执行、不清空、不迁移为已完成，MCP 和归档开关都不改变这一点。`harness_status.permanentDeletion.pending` 显示保留数量或明确的无法读取状态；JSON 损坏和读取错误不会当作空队列。
 
@@ -86,9 +89,9 @@ DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断。�
 
 具体命令请以你所运行版本的官方 Harness CLI 文档为准。后台宿主或本文档之外的 profile 需要单独的配置与兼容性验证，不能从这些 profile 安装步骤直接推定可用。
 
-## 免费吗？能绕过 Claude 或 Codex 额度吗？
+## 免费吗？能绕过 Antigravity、Claude 或 Codex 额度吗？
 
-不承诺固定节省比例或免费推理。桥接把任务交给 Harness 中配置的供应商，供应商费用和主智能体的协调／审阅开销仍然存在。它不改变供应商计费，也不增加 Claude／Codex 的账号权益。应衡量完整流程，而不是假设所有委派都更便宜。
+不承诺固定节省比例或免费推理。桥接把任务交给 Harness 中配置的供应商，供应商费用和主智能体的协调／审阅开销仍然存在。它不改变供应商计费，也不增加 Antigravity、Claude 或 Codex 的账号权益。应衡量完整流程，而不是假设所有委派都更便宜。
 
 ## 适合我吗？
 

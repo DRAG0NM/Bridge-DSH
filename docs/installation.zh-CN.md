@@ -2,7 +2,7 @@
 
 [English](installation.md) | 简体中文 | [README](../README.zh-CN.md)
 
-本文对应桥接插件 **0.3.0**，面向 DeepSeek Harness **`web` 与 `desktop` profile**（0.2.2+）。同一份 `dist-package/` 同时用于两个 profile。
+本文对应桥接插件 **0.3.1**，面向 DeepSeek Harness **`web` 与 `desktop` profile**（0.2.2+）。同一份 `dist-package/` 同时用于两个 profile。
 
 ## 环境要求与兼容性
 
@@ -57,6 +57,38 @@ dsh plugin --profile desktop add "/绝对路径/Bridge-DSH/dist-package"
 不要打印 token，也不要把它复制到提示词、Issue 或共享配置中。中转脚本会自动读取默认 token 文件。
 
 若安装被 `engines.dsh` 要求拒绝，先核对 Harness 版本；不要手改 profile 绕过。确有需要时，见[升级](#升级)中的精确版本豁免。
+
+## Antigravity
+
+使用 `agy mcp add` 注册 stdio 中转脚本。注意所有可选参数（例如 `-e KEY=value`）必须放在 `<name>` **之前**，然后接 `--` 与启动命令：
+
+```sh
+agy mcp add dsh-harness -- node "C:/path/to/Bridge-DSH/dist-package/bin/stdio.mjs"
+agy mcp list
+```
+
+Antigravity 从 `~/.gemini/config/mcp_config.json`（用户级）或 `<workspace>/.agents/mcp_config.json`（工作区级）读取 MCP 服务配置。`agy mcp add` 不提供 `timeoutSeconds` 或 `eager` 命令行参数，这两个字段需在 `mcp_config.json` 中手动添加；后续执行 `agy mcp disable` / `agy mcp enable` 时会保留它们：
+
+```json
+{
+  "mcpServers": {
+    "dsh-harness": {
+      "command": "node",
+      "args": ["C:/path/to/Bridge-DSH/dist-package/bin/stdio.mjs"],
+      "timeoutSeconds": 600,
+      "tools": {
+        "harness_status": { "eager": true },
+        "bridge_doctor": { "eager": true },
+        "start_task": { "eager": true },
+        "wait_task": { "eager": true }
+      }
+    }
+  }
+}
+```
+
+- `timeoutSeconds`：Antigravity 默认单次工具调用超时为 `180` 秒。可调高至 `600`（或设为 `-1` 取消单次限制）；若保持默认 180 秒，推荐用 `start_task` 配合 `wait_task(timeoutSec: 150)` 分段等待。
+- `tools.<name>.eager`：可选。将高频核心工具设为常驻加载，无需等待延迟发现即可直接调用。
 
 ## Claude Code
 
@@ -126,7 +158,7 @@ Windows 路径使用正斜杠，可以避免 JSON 和 TOML 中的反斜杠转义
 4. 更新源码、安装锁定依赖并重新构建；产物路径改变时重新 `add`。
 5. 重启宿主（`dsh web` 或桌面应用）、重连客户端，并重复上述状态检查。
 
-**插件与整个中转脚本 `bin/` 目录必须一起更新。** 0.3.0 使用 `tls-pinned-v3`，不会降级兼容旧明文或 PSK 握手。不能只复制 `stdio.mjs`，因为它还导入 `pipe-tls.mjs`。
+**插件与整个中转脚本 `bin/` 目录必须一起更新。** 0.3.1 使用 `tls-pinned-v3`，不会降级兼容旧明文或 PSK 握手。不能只复制 `stdio.mjs`，因为它还导入 `pipe-tls.mjs`。
 
 ### 版本要求与豁免
 
@@ -136,7 +168,7 @@ DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断（�
 
 ```sh
 # 换成你使用的 profile（web 或 desktop）
-dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
+dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.1 --dsh-version 0.2.2-rc.5 --accept-risk
 ```
 
 豁免写入 profile 的 `compatibility.json`，每对插件／运行时版本都要重新授予。能更新支持范围时，优先更新范围而不是授予豁免。

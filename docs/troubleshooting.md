@@ -4,7 +4,7 @@ English | [简体中文](troubleshooting.zh-CN.md) | [README](../README.md)
 
 ## Start here
 
-Record the bridge version (`0.3.0` or a commit), Harness version and profile (`web` or `desktop`), Node version, operating system, and MCP client/version. Call `bridge_doctor` and read the relevant, redacted portion of `$DSH_HOME/mcp-bridge/bridge.log`. Never share the token file or a complete private session archive.
+Record the bridge version (`0.3.1` or a commit), Harness version and profile (`web` or `desktop`), Node version, operating system, and MCP client/version. Call `bridge_doctor` and read the relevant, redacted portion of `$DSH_HOME/mcp-bridge/bridge.log`. Never share the token file or a complete private session archive.
 
 `bridge_doctor` reports `status`, `issues[]`, storage-root validity, endpoint/token readability, ledger/live counts (owned / unowned-ledger / external), task counts, model catalog, permission/approval services, and pending deletions. It never prints the secret.
 
@@ -31,7 +31,7 @@ DSH evaluates `engines.dsh` from the built `dist-package/package.json`. The curr
 
   ```sh
   # Use the profile you run (web or desktop)
-  dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
+  dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.1 --dsh-version 0.2.2-rc.5 --accept-risk
   ```
 
   Exemptions are per exact plugin version and runtime version; re-grant after either changes. Do not hand-edit profile files to bypass the check.
@@ -50,9 +50,12 @@ Open the relevant Harness session and inspect its actual permission preset and a
 
 The new-session selector affects only future new sessions. Changing it does not broaden the permissions of an existing session. `never` rejects operations that require approval; it is not an automatic-approval mode. Do not select full access merely to suppress a prompt.
 
-## Calls time out or no progress appears
+## Calls time out or no progress appears (Antigravity / Claude Code / Codex)
 
-Check whether the underlying task is still active with `list_tasks` or `get_task`. Then use `wait_task` instead of resubmitting. For a client with short tool limits, use `start_task` plus bounded waits. Progress display requires client support and an MCP progress token.
+Check whether the underlying task is still active with `list_tasks` or `get_task`. Then use `wait_task` instead of resubmitting duplicate work.
+
+- In **Antigravity** (default 180-second per-call timeout), a timed-out `run_task` or `wait_task` call does **not** cancel the Harness task. Call `list_tasks` (for example with `activeOnly: true` or `status: ["running", "waiting_approval", "interrupted"]`) to locate the `taskId`, then resume with `wait_task` using `timeoutSec: 150` (below 180s), or raise `timeoutSeconds` in `mcp_config.json`.
+- In **Claude Code** or **Codex**, pair `start_task` with bounded `wait_task` calls or configure the client's own tool timeout. Progress display requires client support and an MCP progress token.
 
 Client timeouts, bridge wait limits, and task cancellation are different. See [long-task guidance](usage.md#long-tasks-disconnects-and-cancellation).
 
@@ -72,7 +75,7 @@ Client timeouts, bridge wait limits, and task cancellation are different. See [l
 
 ## Cleanup limitation and pending deletions
 
-**0.3.0 refuses all plugin permanent-deletion execution.** Neither `confirm: true`, a preview token, the toolbar, a legacy mailbox command, nor automatic maintenance can bypass this. If permanent deletion is required, inspect and handle it yourself in the official application or tools; those deletion flows have not been verified here. No `rm` workaround is recommended.
+**0.3.1 refuses all plugin permanent-deletion execution.** Neither `confirm: true`, a preview token, the toolbar, a legacy mailbox command, nor automatic maintenance can bypass this. If permanent deletion is required, inspect and handle it yourself in the official application or tools; those deletion flows have not been verified here. No `rm` workaround is recommended.
 
 `autoCleanupDays` now controls automatic archival only; `0` disables it. Old `pending-deletes.json` data is retained byte-for-byte and never executed, cleared, or migrated as completed, regardless of the MCP switch or archival setting. `harness_status.permanentDeletion.pending` reports its count or an explicit unreadable state. Invalid JSON and read errors are not treated as an empty queue.
 
@@ -86,9 +89,9 @@ Yes. The official Harness project includes CLI, headless, SDK, ACP, and web-rela
 
 See the official Harness CLI documentation for the release you run. A background host or a profile other than the one documented here would need its own configuration and compatibility validation; it is not established by these profile instructions.
 
-## Is it free? Does it bypass Claude or Codex quotas?
+## Is it free? Does it bypass Antigravity, Claude, or Codex quotas?
 
-No fixed savings or free inference are promised. The bridge delegates work to the provider configured in Harness. Provider charges and the main agent's coordination/review costs still apply. It does not alter provider billing or grant extra Claude/Codex entitlement. Measure the complete workflow rather than assuming every delegated task is cheaper.
+No fixed savings or free inference are promised. The bridge delegates work to the provider configured in Harness. Provider charges and the main agent's coordination/review costs still apply. It does not alter provider billing or grant extra Antigravity, Claude, or Codex entitlement. Measure the complete workflow rather than assuming every delegated task is cheaper.
 
 ## Is this the right workflow for me?
 

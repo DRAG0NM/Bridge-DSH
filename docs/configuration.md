@@ -2,7 +2,7 @@
 
 English | [简体中文](configuration.zh-CN.md) | [README](../README.md)
 
-This page describes **Bridge-DSH (`@drag0nm/bridge-dsh`) 0.3.0** for the Harness **`web` and `desktop` profiles** (0.2.2+, `engines.dsh >=0.2.2-rc.1 <0.2.3`). Both profiles share the same bundle and toolbar UI. Use `harness_status` to inspect current configuration and storage health, `bridge_doctor` for a read-only self-check, and `list_models` for the choices currently permitted to the caller.
+This page describes **Bridge-DSH (`@drag0nm/bridge-dsh`) 0.3.1** for the Harness **`web` and `desktop` profiles** (0.2.2+, `engines.dsh >=0.2.2-rc.1 <0.2.3`). Both profiles share the same bundle and toolbar UI. Use `harness_status` to inspect current configuration and storage health, `bridge_doctor` for a read-only self-check, and `list_models` for the choices currently permitted to the caller.
 
 ## Model selection
 
@@ -115,7 +115,7 @@ The relay uses TLS 1.3 and token-derived, role-specific public-key pins (`tls-pi
 | `DSH_MCP_BRIDGE_TOKEN` | Secret token override; otherwise read the default token file |
 | `DSH_MCP_BRIDGE_WAIT_MS` | Connection retry window in milliseconds; default `15000` |
 
-For Codex, explicitly forward a needed non-secret variable with its `env_vars` option, or set it in the server's `env` table. Follow the client's own environment syntax; do not assume every GUI client inherits a terminal's environment.
+For Antigravity, pass needed non-secret variables through the server's `env` object in `mcp_config.json`, or via `agy mcp add -e KEY=value` (placed **before** `<name>`). For Codex, explicitly forward a needed non-secret variable with its `env_vars` option, or set it in the server's `env` table. Follow the client's own environment syntax; do not assume every GUI client inherits a terminal's environment.
 
 Host settings include `pipePath`, `authTokenFile`, `preset`, and `maxConcurrentTasks` (default `2`). Changing these non-toolbar transport/runtime fields may require a plugin reload/restart. Changing `maxConcurrentTasks` reloads the plugin and cancels the tasks it holds; work attached from another owner detaches as `interrupted`. Adjust it while no task is active. A custom host token-file path is not automatically read by the relay; align the configuration deliberately and keep any secret override private.
 

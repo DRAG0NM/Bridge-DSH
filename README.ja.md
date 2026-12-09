@@ -16,7 +16,7 @@
   <img alt="ライセンス" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
-Claude Code や Codex から外部エージェントランタイムへコーディング作業を委任すると、次の 3 つの問題ですぐに行き詰まります。クライアントが実行中に無言でモデルや作業ディレクトリを切り替えてしまう、長時間タスクが見えない承認待ちで止まるか通信の瞬断で進捗を失う、ホストの再読み込みで既存セッションが `CONFIG_CONFLICT` になる、というものです。
+Antigravity、Claude Code、Codex から外部エージェントランタイムへコーディング作業を委任すると、次の 3 つの問題ですぐに行き詰まります。クライアントが実行中に無言でモデルや作業ディレクトリを切り替えてしまう、長時間タスクが見えない承認待ちで止まるか通信の瞬断で進捗を失う、ホストの再読み込みで既存セッションが `CONFIG_CONFLICT` になる、というものです。
 
 **Bridge-DSH** は DeepSeek Harness の右下にネイティブのコントロールパネル（設定・タスク・診断）を直接埋め込み、ローカルの相互認証済み TLS 1.3 パイプ（`tls-pinned-v3`）でサービスを公開します。モデルのルーティング、ワークスペース、新規セッション権限はすべてコントロールパネルで固定し、Web 画面からキュー・承認状態・自己診断結果をリアルタイムに確認できます。ワンクリックのキャンセル、アイドルハンドルの解放、再起動をまたぐセッション継続にも対応し、同一の `dist-package/` を `web` と `desktop` の両プロファイルで使えます（`0.2.2+`）。
 
@@ -97,12 +97,40 @@ dsh plugin --profile desktop add @drag0nm/bridge-dsh
 Harness（`dsh web` またはデスクトップアプリ）を再起動してから、導入済みディレクトリ配下の stdio リレーを MCP クライアントへ登録します（`DSH_HOME` を変更している場合は `~/.dsh` を置き換えてください）：
 
 ```sh
+# Antigravity（Web プロファイルの例）
+agy mcp add dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
+
 # Claude Code（Web プロファイルの例）
 claude mcp add --transport stdio --scope user dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
 
 # Codex（Web プロファイルの例）
 codex mcp add dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
 ```
+
+<details>
+<summary><b>Antigravity <code>mcp_config.json</code> のタイムアウトと常用ツールの eager 設定（任意）</b></summary>
+
+`agy mcp add` は stdio 起動コマンドのみを書き込みます。`timeoutSeconds` と `tools.<name>.eager` は `~/.gemini/config/mcp_config.json`（または `<workspace>/.agents/mcp_config.json`）で手動追加が必要で、その後の `agy mcp disable` / `enable` でも保持されます。Antigravity の既定 180 秒の 1 回呼び出し制限のまま使う場合は、`start_task` と `wait_task(timeoutSec: 150)` を組み合わせるか、`timeoutSeconds` を引き上げてください（例：`600` または `-1`）：
+
+```json
+{
+  "mcpServers": {
+    "dsh-harness": {
+      "command": "node",
+      "args": ["/絶対パス/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"],
+      "timeoutSeconds": 600,
+      "tools": {
+        "harness_status": { "eager": true },
+        "bridge_doctor": { "eager": true },
+        "start_task": { "eager": true },
+        "wait_task": { "eager": true }
+      }
+    }
+  }
+}
+```
+
+</details>
 
 Harness 右下の **MCP** ピルを開いてスイッチがオンであることと既定ワークスペースを確認し、クライアントから `harness_status`、`bridge_doctor`、`list_models` を呼び出して接続を確かめてからタスクを送ってください。
 
@@ -131,7 +159,7 @@ dsh plugin --profile web add "/absolute/path/to/Bridge-DSH/dist-package"
 <summary><b>ツール早見表と動作の仕組み</b></summary>
 
 - **診断・照会**：`harness_status` はスイッチ状態、モデル／プロバイダーロック、承認と権限のプリセット、自動アーカイブ、起動時やストレージの異常を返します。`bridge_doctor` はストレージルート、パイプとエンドポイント、トークンの可読性、セッション台帳、モデルカタログ、サービス依存、削除待ちの履歴を読み取り専用で自己診断します（秘密情報は出力しません）。`list_models` は現在のロック範囲で利用できるモデルを、`list_workspaces` は利用できるワークスペースを列挙して既定を明示します。
-- **タスク実行と簡易ビュー**：`run_task` は終了状態までブロックし、`start_task` はすぐに返ります。`wait_task` の `timeoutSec` は 1 回あたり `300` 秒以下を推奨します（タイムアウトしてもタスクはキャンセルされず、実行中なら `nextAction: "wait_task"` が付きます）。`wait_any` は `taskIds[]` のいずれかが終わるまで待ち、残りは実行を続けます。`get_task` はブロックせず現在のスナップショットを読み、`list_tasks` は `activeOnly` / `status[]` / `limit` と `settling` に対応し、`cancel_task` はキャンセルを要求します。`verbose: false` を渡すと、完全な本文とツール呼び出しの代わりに `taskPreview` と `result.recentTools` が返ります（`run_task`、`wait_task`、`get_task` は既定 `true`、`wait_any` と `get_session_result` は既定 `false`）。
+- **タスク実行と簡易ビュー**：`run_task` は終了状態までブロックし、`start_task` はすぐに返ります。`wait_task` の `timeoutSec` はクライアントの 1 回の呼び出しタイムアウトより短く設定してください（既定 180 秒のクライアントなら `150`、通常は `300` 秒以下。タイムアウトしてもタスクはキャンセルされず、実行中なら `nextAction: "wait_task"` が付きます）。`wait_any` も同じ基準で `timeoutSec` をクライアント呼び出しのタイムアウト内に設定し（時間切れで未完了なら `nextAction: "wait_any"`）、`taskIds[]` のいずれかが終わるまで待ち、残りは実行を続けます。`get_task` はブロックせず現在のスナップショットを読み、`list_tasks` は `activeOnly` / `status[]` / `limit` と `settling` に対応し、`cancel_task` はキャンセルを要求します。`verbose: false` を渡すと、完全な本文とツール呼び出しの代わりに `taskPreview` と `result.recentTools` が返ります（`run_task`、`wait_task`、`get_task` は既定 `true`、`wait_any` と `get_session_result` は既定 `false`）。
 - **セッションのライフサイクル**：`list_sessions` はワークスペースごとに `owned`、`live`、`liveStatus` を表示します。`release_session` はアイドル状態の自前 live ハンドルを解放し、ファイルと台帳は保持します。`get_session_result` はセッションの直近結果または `disk-only` 状態を読み取り専用で返します。`manage_sessions` はプレビュー後に一括アーカイブと復元を実行し、`delete_session` は既定でアーカイブ保護を行い、完全削除の要求はすべて安全に拒否します（`PERMANENT_DELETE_UNSUPPORTED`）。
 - **トランスポートのリトライと 2 層承認**：1 回のリクエストが `TRANSPORT` の一時的失敗で終わると、短いバックオフ後に自動で 1 回だけ再試行します（`transportRetries: 1`）。2 回連続で失敗した場合のみ `failed` と判定します。クライアント側の MCP ツール許可と Harness 内部のツール／サンドボックス承認は独立した層であり、ツールバーやセッションで設定した権限境界を迂回することはありません。ツールバー以外でホスト設定（`maxConcurrentTasks`、既定 `2` など）を変更するとプラグインが再読み込みされ、保持中のタスクはキャンセルされます（自前でないタスクは `interrupted` として detach）。アクティブなタスクがないときに変更してください。
 

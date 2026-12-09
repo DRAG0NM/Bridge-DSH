@@ -2,7 +2,7 @@
 
 [English](configuration.md) | 简体中文 | [README](../README.zh-CN.md)
 
-本文描述 **Bridge-DSH（`@drag0nm/bridge-dsh`）0.3.0**，面向 Harness **`web` 与 `desktop` profile**（0.2.2+，`engines.dsh >=0.2.2-rc.1 <0.2.3`）。两个 profile 共用同一份产物与工具栏。用 `harness_status` 检查当前配置和存储状态，用 `bridge_doctor` 做只读自检，用 `list_models` 查看当前允许调用方选择的模型。
+本文描述 **Bridge-DSH（`@drag0nm/bridge-dsh`）0.3.1**，面向 Harness **`web` 与 `desktop` profile**（0.2.2+，`engines.dsh >=0.2.2-rc.1 <0.2.3`）。两个 profile 共用同一份产物与工具栏。用 `harness_status` 检查当前配置和存储状态，用 `bridge_doctor` 做只读自检，用 `list_models` 查看当前允许调用方选择的模型。
 
 ## 模型选择
 
@@ -115,7 +115,7 @@ Web 工具栏决定任务约束。桥接没有写死一个通用的 DeepSeek 模
 | `DSH_MCP_BRIDGE_TOKEN` | 私密 token 覆盖值；否则读取默认 token 文件 |
 | `DSH_MCP_BRIDGE_WAIT_MS` | 连接重试窗口，单位毫秒，默认 `15000` |
 
-Codex 可通过 `env_vars` 显式转发需要的非密钥变量，或在服务的 `env` 表中设置。遵循各客户端自身的环境变量语法，不要假设图形客户端一定继承终端环境。
+Antigravity 可在 `mcp_config.json` 的 `env` 对象中配置非密钥环境变量，或在 `agy mcp add` 中通过 `-e KEY=value`（放在 `<name>` **之前**）传入。Codex 可通过 `env_vars` 显式转发需要的非密钥变量，或在服务的 `env` 表中设置。遵循各客户端自身的环境变量语法，不要假设图形客户端一定继承终端环境。
 
 宿主设置还包括 `pipePath`、`authTokenFile`、`preset` 和 `maxConcurrentTasks`（默认 `2`）。这些非工具栏的连接／运行时字段改变后，可能需要重载插件或重启。修改 `maxConcurrentTasks` 会触发插件重载，并取消插件持有的在跑任务；由其他 owner 拥有的附着任务会 detach 并标为 `interrupted`，请在无活动任务时调整。宿主自定义 token 文件路径不会自动被中转脚本读取，需要明确对齐配置，并保持任何密钥覆盖值私密。
 

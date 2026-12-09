@@ -1,8 +1,8 @@
-# 开发与演进计划：Bridge-DSH 0.3.0（Web + Desktop 双端）
+# 开发与演进计划：Bridge-DSH 0.3.1（Web + Desktop 双端）
 
 本文记录 Bridge-DSH（`@drag0nm/bridge-dsh`）的演进阶段、实测结果、兼容矩阵与架构边界。
 
-- 当前版本：`0.3.0`（`@drag0nm/bridge-dsh`，单包同时面向 `web` 与 `desktop` profile）
+- 当前版本：`0.3.1`（`@drag0nm/bridge-dsh`，单包同时面向 `web` 与 `desktop` profile）
 - 目标 Harness：`engines.dsh >=0.2.2-rc.1 <0.2.3`
 - 早期基础参考：部分早期桥梁机制借鉴自 `FishCityBee/dsh-mcp-bridge`（MIT），独立维护与重构记录见下文
 - 记录时间：2026-12-09
@@ -125,6 +125,13 @@ rc.5 兼容（只读）结论：
   - 包名统一为 `@drag0nm/bridge-dsh`（避免 npm 无作用域包名冲突，与 `@drag0nm/pare-dsh` 保持同系品牌），补齐 `dist-package/` 的 `README.md`、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`bin`、`keywords`、`publishConfig.access: "public"` 及 npm 一键安装文档。
   - 完善 6 门语言 README 的标题结构与生态章节锚点，提升市场抓取与评分表现；`LICENSE` 并列 `DRAG0NM` 与 `FishCityBee` 版权，清理文档中过时的“未本机实跑”免责描述。
 
+### Wave 8：Antigravity（反重力）MCP 接入与 `0.3.1` 发布准备（本次）
+
+- **后端与清单同步（`0.3.1`）**：`package.json` 升级至 `0.3.1` 并补充 `antigravity` 关键词与描述；`src/index.ts` 改为动态读取 `package.json` 中的包名与版本，并将 `run_task`、`start_task`、`wait_task`、`wait_any` 的超时引导泛化为适配各客户端单次调用限制的建议；同步更新 `bin/stdio.mjs` 注释与 `tests/smoke.mjs` 断言。
+- **离线门禁与隔离 DSH 实测**：`npm run check` 退出码 0；在 `dsh 0.2.2-rc.5` 隔离 `web` profile 下通过 `bin/stdio.mjs` 实测返回 `@drag0nm/bridge-dsh@0.3.1` 与更新后的 16 个工具描述。
+- **Antigravity 实测（`agy.exe 1.5.25`）**：验证 `agy mcp add` / `list` / `disable` / `enable` 会保留 `mcp_config.json` 中手动设置的 `timeoutSeconds` 与 `eager` 字段；HTTP 端点 `initialize` 与 `tools/list` 正常缓存全部 16 个工具 Schema 且容忍 GET 405；`agy --print` 因本地 `request-review` 权限门拦截工具执行属于预期安全边界，未越权放行。
+- **文档同步**：更新 `README.md`、`README.zh-CN.md`、`docs/{installation,configuration,usage,troubleshooting}{,.zh-CN}.md`、`docs/design.md` 与本文件至 `0.3.1`，补齐 Antigravity 接入、超时与恢复说明。
+
 ---
 
 ## 3. 兼容矩阵
@@ -141,6 +148,7 @@ rc.5 兼容（只读）结论：
 | Agent/权限/审批行为 | ✅ 离线 | ✅ 加载/自检（完整回归见 offline） | — |
 | Style A 三视图工具栏真实浏览器渲染与交互 | — | ✅ 实测（`设置 / 任务 / 诊断` 与 `MCP` 胶囊零报错、零溢出；实机图 `toolbar-{settings,tasks,doctor}.png`） | 6 组页面/交互均验证通过 |
 | `0.2.2+` Desktop profile（同一 `dist-package/`） | — | ✅ 单包双端（与 Web 共享前端与核心契约） | 使用 `dsh plugin --profile desktop add @drag0nm/bridge-dsh` |
+| Antigravity MCP 接入（`agy.exe 1.5.25`） | — | ✅ 配置管理与 HTTP Schema 缓存实测 | `agy mcp add/list/disable/enable` 保留 `timeoutSeconds`/`eager`，HTTP `initialize`/`tools/list` 缓存 16 工具且容忍 GET 405；`agy --print` 工具调用受本地 `request-review` 权限门拦截 |
 
 ---
 

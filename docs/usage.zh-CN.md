@@ -2,7 +2,7 @@
 
 [English](usage.md) | 简体中文 | [README](../README.zh-CN.md)
 
-本文对应桥接插件 **0.3.0**，面向 Harness **`web` 与 `desktop` profile**（0.2.2+）。两个 profile 暴露同一套 16 个工具；本仓库的本地验证在 `0.2.2-rc.5` Web 上完成。模型／审批配置见[配置与权限](configuration.zh-CN.md)；架构与会话所有权不变量见[设计文档](design.md)。
+本文对应桥接插件 **0.3.1**，面向 Harness **`web` 与 `desktop` profile**（0.2.2+）。两个 profile 暴露同一套 16 个工具；本仓库的本地验证在 `0.2.2-rc.5` Web 上完成。模型／审批配置见[配置与权限](configuration.zh-CN.md)；架构与会话所有权不变量见[设计文档](design.md)。
 
 ## 第一个任务
 
@@ -94,12 +94,12 @@
 
 桥接不会因为任务耗时长而主动取消。MCP 客户端仍可能超时或断开；客户端提供 MCP progress token 时，桥接约每 30 秒发送进度，客户端不一定会显示。
 
-对于单次调用时间较短的客户端：
+对于单次工具调用存在超时限制的客户端（无论使用 Antigravity、Claude Code 还是 Codex）：
 
 1. 只调用一次 `start_task`，保存 `taskId`。
-2. 用比客户端工具超时更短的上限调用 `wait_task`，例如 `{"taskId":"<返回的任务 ID>","timeoutSec":45}`；单次等待建议不超过 300 秒。
+2. 按客户端单次调用超时设置更低的 `timeoutSec` 调用 `wait_task`，例如在 Antigravity 默认 180 秒超时下传入 `{"taskId":"<返回的任务 ID>","timeoutSec":150}`（也可在 `mcp_config.json` 中调高 `timeoutSeconds`，或在 Codex / Claude Code 中调整对应超时）；单次等待建议不超过 300 秒。
 3. 仍在执行时，按需要继续等待。避免高频调用 `get_task` 轮询。
-4. 需要一次盯住多个任务时，把它们的 ID 传给 `wait_any`；任一任务结束即返回，已完成任务用精简视图，未完成任务给出简述；超时不会取消它们。
+4. 需要一次盯住多个任务时，把它们的 ID 与不超出客户端超时的 `timeoutSec` 传给 `wait_any`；任一任务结束即返回，已完成任务用精简视图，未完成任务给出简述；超时不会取消它们。
 5. 之后要读取结果，或客户端只拿到会话时，用 `sessionId` 调用 `get_session_result`。它是只读的，默认精简视图，`verbose: true` 返回完整视图；只存在于磁盘的会话返回 `status: "disk-only"` 与 `result: null`。
 6. 单次请求遇到 `TRANSPORT` 时会退避后自动重试 1 次，保留已完成的进展；连续两次 `TRANSPORT` 失败才把任务判为 `failed`。
 
