@@ -5,7 +5,7 @@
       <stop offset="100%" stop-color="#EBF1FF"/>
     </linearGradient>
     <pattern id="grid-sp" width="32" height="32" patternUnits="userSpaceOnUse">
-      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="rgba(15, 23, 42, 0.045)" stroke-width="1"/>
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#0F172A" stroke-opacity="0.045" stroke-width="1"/>
     </pattern>
   </defs>
   <rect width="1280" height="640" fill="url(#bg-sp)"/>
@@ -13,7 +13,7 @@
 
   <!-- Brand Mark -->
   <g transform="translate(88, 96)">
-    <rect width="84" height="84" rx="20" fill="#FFFFFF" stroke="rgba(15, 23, 42, 0.12)"/>
+    <rect width="84" height="84" rx="20" fill="#FFFFFF" stroke="#0F172A" stroke-opacity="0.12"/>
     <circle cx="26" cy="42" r="8" fill="#4D6BFE"/>
     <circle cx="58" cy="42" r="8" fill="#16A34A"/>
     <line x1="34" y1="42" x2="50" y2="42" stroke="#0F172A" stroke-width="3" stroke-linecap="round"/>
@@ -21,7 +21,7 @@
   </g>
 
   <text x="196" y="138" fill="#0F172A" font-size="52" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif">Bridge-DSH</text>
-  <rect x="196" y="156" width="302" height="32" rx="16" fill="rgba(77, 107, 254, 0.12)"/>
+  <rect x="196" y="156" width="302" height="32" rx="16" fill="#4D6BFE" fill-opacity="0.12"/>
   <text x="214" y="177" fill="#4D6BFE" font-size="16" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">DeepSeek Harness Control Plane</text>
 
   <text x="88" y="252" fill="#334155" font-size="24" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif">Visible delegation control panel &amp; TLS-pinned MCP bridge</text>
@@ -29,24 +29,24 @@
 
   <!-- Topology Strip -->
   <g transform="translate(88, 344)">
-    <rect width="1104" height="196" rx="20" fill="#FFFFFF" stroke="rgba(15, 23, 42, 0.11)"/>
+    <rect width="1104" height="196" rx="20" fill="#FFFFFF" stroke="#0F172A" stroke-opacity="0.11"/>
     <text x="36" y="42" fill="#64748B" font-size="14" font-weight="600" font-family="ui-monospace, monospace">ARCHITECTURE // NATIVE PRECISION GATE</text>
 
     <line x1="336" y1="108" x2="404" y2="108" stroke="#4D6BFE" stroke-width="2.5" stroke-dasharray="6 5"/>
     <line x1="700" y1="108" x2="768" y2="108" stroke="#16A34A" stroke-width="2.5"/>
 
-    <rect x="36" y="68" width="300" height="82" rx="14" fill="#F7F9FC" stroke="rgba(15, 23, 42, 0.1)"/>
+    <rect x="36" y="68" width="300" height="82" rx="14" fill="#F7F9FC" stroke="#0F172A" stroke-opacity="0.1"/>
     <circle cx="62" cy="96" r="6" fill="#4D6BFE"/>
     <text x="78" y="102" fill="#0F172A" font-size="19" font-weight="600" font-family="-apple-system, Segoe UI, sans-serif">MCP Clients</text>
-    <text x="56" y="130" fill="#64748B" font-size="15" font-family="ui-monospace, monospace">Claude Code · Codex · stdio</text>
+    <text x="186" y="130" text-anchor="middle" fill="#64748B" font-size="15" font-family="ui-monospace, monospace">Claude Code · Codex · stdio</text>
 
-    <rect x="404" y="60" width="296" height="98" rx="16" fill="rgba(77, 107, 254, 0.08)" stroke="#4D6BFE" stroke-width="2"/>
-    <text x="456" y="102" fill="#4D6BFE" font-size="21" font-weight="700" font-family="-apple-system, Segoe UI, sans-serif">Bridge-DSH Gate</text>
-    <text x="434" y="132" fill="#475569" font-size="15" font-family="ui-monospace, monospace">tls-pinned-v3 · 14 Tools</text>
+    <rect x="404" y="60" width="296" height="98" rx="16" fill="#4D6BFE" fill-opacity="0.08" stroke="#4D6BFE" stroke-width="2"/>
+    <text x="552" y="102" text-anchor="middle" fill="#4D6BFE" font-size="21" font-weight="700" font-family="-apple-system, Segoe UI, sans-serif">Bridge-DSH Gate</text>
+    <text x="552" y="132" text-anchor="middle" fill="#475569" font-size="15" font-family="ui-monospace, monospace">tls-pinned-v3 · 14 Tools</text>
 
-    <rect x="768" y="68" width="300" height="82" rx="14" fill="#F7F9FC" stroke="rgba(15, 23, 42, 0.1)"/>
+    <rect x="768" y="68" width="300" height="82" rx="14" fill="#F7F9FC" stroke="#0F172A" stroke-opacity="0.1"/>
     <circle cx="794" cy="96" r="6" fill="#16A34A"/>
     <text x="810" y="102" fill="#0F172A" font-size="19" font-weight="600" font-family="-apple-system, Segoe UI, sans-serif">DeepSeek Harness</text>
-    <text x="788" y="130" fill="#64748B" font-size="15" font-family="ui-monospace, monospace">Web &amp; Desktop · Agents</text>
+    <text x="918" y="130" text-anchor="middle" fill="#64748B" font-size="15" font-family="ui-monospace, monospace">Web &amp; Desktop · Agents</text>
   </g>
 </svg>

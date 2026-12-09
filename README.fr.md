@@ -1,9 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/fr/banner-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/fr/banner-light.svg">
-    <img src="docs/images/fr/banner-light.svg" alt="Bridge-DSH — Panneau de contrôle visible et pont MCP TLS pour DeepSeek Harness" width="100%">
-  </picture>
+  <img src="docs/images/fr/banner.svg" alt="Bridge-DSH — Panneau de contrôle visible et pont MCP TLS pour DeepSeek Harness" width="100%">
 </p>
 
 <p align="center">
@@ -15,7 +11,6 @@
   <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
   <img alt="Profils" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
   <img alt="Outils MCP" src="https://img.shields.io/badge/MCP%20tools-14-16A34A?style=flat-square&labelColor=1F2328">
-  <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/DRAG0NM/Bridge-DSH/ci.yml?style=flat-square&label=CI&labelColor=1F2328">
   <img alt="Licence" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
