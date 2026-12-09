@@ -117,7 +117,7 @@ The relay uses TLS 1.3 and token-derived, role-specific public-key pins (`tls-pi
 
 For Codex, explicitly forward a needed non-secret variable with its `env_vars` option, or set it in the server's `env` table. Follow the client's own environment syntax; do not assume every GUI client inherits a terminal's environment.
 
-Host settings include `pipePath`, `authTokenFile`, `preset`, and `maxConcurrentTasks` (default `2`). Changing these non-toolbar transport/runtime fields may require a plugin reload/restart. A custom host token-file path is not automatically read by the relay; align the configuration deliberately and keep any secret override private.
+Host settings include `pipePath`, `authTokenFile`, `preset`, and `maxConcurrentTasks` (default `2`). Changing these non-toolbar transport/runtime fields may require a plugin reload/restart. Changing `maxConcurrentTasks` reloads the plugin and cancels the tasks it holds; work attached from another owner detaches as `interrupted`. Adjust it while no task is active. A custom host token-file path is not automatically read by the relay; align the configuration deliberately and keep any secret override private.
 
 Optional Streamable HTTP is disabled by default (`httpEnabled: false`). When enabled, the default is `http://127.0.0.1:8090/mcp`, using bearer-token authentication. This optional HTTP listener is not TLS-encrypted by the bridge. Do not expose it to an untrusted network or treat a loopback address as per-client isolation. Prefer the local relay unless you have a specific requirement.
 

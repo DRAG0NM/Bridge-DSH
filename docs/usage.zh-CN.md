@@ -2,7 +2,7 @@
 
 [English](usage.md) | 简体中文 | [README](../README.zh-CN.md)
 
-本文对应桥接插件 **0.3.0**，面向 Harness **`web` 与 `desktop` profile**（0.2.2+）。两个 profile 暴露同一套 14 个工具；本仓库的本地验证在 `0.2.2-rc.5` Web 上完成。模型／审批配置见[配置与权限](configuration.zh-CN.md)；架构与会话所有权不变量见[设计文档](design.md)。
+本文对应桥接插件 **0.3.0**，面向 Harness **`web` 与 `desktop` profile**（0.2.2+）。两个 profile 暴露同一套 16 个工具；本仓库的本地验证在 `0.2.2-rc.5` Web 上完成。模型／审批配置见[配置与权限](configuration.zh-CN.md)；架构与会话所有权不变量见[设计文档](design.md)。
 
 ## 第一个任务
 
@@ -22,7 +22,7 @@
 
 ## 工具参考
 
-共 14 个工具；所有错误都以 `isError: true` 的文本返回。
+共 16 个工具；所有错误都以 `isError: true` 的文本返回。
 
 | 工具 | 参数 | 用途 |
 | --- | --- | --- |
@@ -32,10 +32,12 @@
 | `list_workspaces` | 无 | Harness 工作区 ID、标题、路径、会话数、是否默认 |
 | `list_sessions` | `workspace` 必填，`includeArchived?` | 会话行，含 `mcp`、`archived`、`pinned`、`live`、`owned`、`liveStatus` |
 | `release_session` | `sessionId` | 释放桥接拥有的空闲 live agent；绝不处置其他 owner 的 agent |
-| `run_task` | `task`，`workspace?`，`sessionId?`，`provider?`，`model?`，`reasoningEffort?`，`title?` | 启动并等待一次任务 |
-| `start_task` | 同上 | 启动后返回 `taskId`，不等完成 |
-| `wait_task` | `taskId`，`timeoutSec?` | 按 `taskId` 等待；超时只限制本次等待，不限制任务 |
-| `get_task` | `taskId` | 立即取得任务快照 |
+| `run_task` | `task`，`workspace?`，`sessionId?`，`provider?`，`model?`，`reasoningEffort?`，`title?`，`verbose?` | 启动并等待一次任务；`verbose` 默认 `true` |
+| `start_task` | 同上，无 `verbose` | 启动后返回 `taskId`，不等完成（完整视图） |
+| `wait_task` | `taskId`，`timeoutSec?`，`verbose?` | 按 `taskId` 等待；超时只限制本次等待，不限制任务。`verbose` 默认 `true` |
+| `get_task` | `taskId`，`verbose?` | 立即取得任务快照；`verbose` 默认 `true` |
+| `wait_any` | `taskIds[]`，`timeoutSec?`，`verbose?` | 等待任一任务结束，其余任务继续运行。`verbose` 默认 `false` |
+| `get_session_result` | `sessionId`，`verbose?` | 只读查询会话最近的结果或当前状态；`verbose` 默认 `false` |
 | `list_tasks` | `activeOnly?`，`status?: TaskStatus[]`，`limit?` | 找回近期任务；默认 20 条 |
 | `cancel_task` | `taskId` | 请求取消，并检查后续状态 |
 | `delete_session` | `sessionId`，`confirm` | `confirm:false` 预览；`confirm:true` 始终拒绝永久删除 |
@@ -77,7 +79,7 @@
 
 ### 任务视图
 
-`run_task`、`start_task`、`wait_task`、`get_task`、`cancel_task` 返回 `{ taskId, ...record, settling?, summary?, idleSec? }`。重要字段：
+`run_task`、`start_task`、`wait_task`、`get_task`、`cancel_task` 返回 `{ taskId, ...record, settling?, summary?, idleSec? }`。`run_task`、`wait_task`、`get_task` 接受 `verbose`，默认返回完整视图；`wait_any` 与 `get_session_result` 默认返回精简视图。传 `verbose: false` 时，视图用 `taskPreview`（任务文本前 120 字符）与 `result.recentTools`（最后 5 个工具名）代替完整 `task` 与 `result.toolCalls`。`wait_task` 在超时且任务仍活跃时附加 `nextAction: "wait_task"`；`wait_any` 返回 `{ timedOut, completed, pending, nextAction? }`，没有任何任务完成时附加 `nextAction: "wait_any"`。重要字段：
 
 - `status`、`task`、`createdAt`/`startedAt`/`finishedAt`、`sessionId`、`workspace`、`cwd`。
 - `provider`、`model`、`reasoningEffort`、`requestedSelection`、`effectiveSelection`、`configVersion`、`configSource`、`selectionEvidence`、`requestCount`。
@@ -95,8 +97,13 @@
 对于单次调用时间较短的客户端：
 
 1. 只调用一次 `start_task`，保存 `taskId`。
-2. 用比客户端工具超时更短的上限调用 `wait_task`，例如 `{"taskId":"<返回的任务 ID>","timeoutSec":45}`。
+2. 用比客户端工具超时更短的上限调用 `wait_task`，例如 `{"taskId":"<返回的任务 ID>","timeoutSec":45}`；单次等待建议不超过 300 秒。
 3. 仍在执行时，按需要继续等待。避免高频调用 `get_task` 轮询。
+4. 需要一次盯住多个任务时，把它们的 ID 传给 `wait_any`；任一任务结束即返回，已完成任务用精简视图，未完成任务给出简述；超时不会取消它们。
+5. 之后要读取结果，或客户端只拿到会话时，用 `sessionId` 调用 `get_session_result`。它是只读的，默认精简视图，`verbose: true` 返回完整视图；只存在于磁盘的会话返回 `status: "disk-only"` 与 `result: null`。
+6. 单次请求遇到 `TRANSPORT` 时会退避后自动重试 1 次，保留已完成的进展；连续两次 `TRANSPORT` 失败才把任务判为 `failed`。
+
+在工具栏之外修改 `maxConcurrentTasks`（默认 `2`）或其他宿主配置会触发插件重载。重载会取消插件持有的任务（非自有附着任务 detach 并标为 `interrupted`），请在无活动任务时修改。
 
 等待超时或客户端断线不会提出取消请求。重连后先用 `list_tasks`（可带 `status:["interrupted","failed"]`）找回任务，再决定是否重新提交。Harness 重启后，检查任务是否标为 `interrupted`；桥接不保证每个执行中的操作都能跨进程退出继续存活。
 

@@ -117,7 +117,7 @@ Web 工具栏决定任务约束。桥接没有写死一个通用的 DeepSeek 模
 
 Codex 可通过 `env_vars` 显式转发需要的非密钥变量，或在服务的 `env` 表中设置。遵循各客户端自身的环境变量语法，不要假设图形客户端一定继承终端环境。
 
-宿主设置还包括 `pipePath`、`authTokenFile`、`preset` 和 `maxConcurrentTasks`（默认 `2`）。这些非工具栏的连接／运行时字段改变后，可能需要重载插件或重启。宿主自定义 token 文件路径不会自动被中转脚本读取，需要明确对齐配置，并保持任何密钥覆盖值私密。
+宿主设置还包括 `pipePath`、`authTokenFile`、`preset` 和 `maxConcurrentTasks`（默认 `2`）。这些非工具栏的连接／运行时字段改变后，可能需要重载插件或重启。修改 `maxConcurrentTasks` 会触发插件重载，并取消插件持有的在跑任务；由其他 owner 拥有的附着任务会 detach 并标为 `interrupted`，请在无活动任务时调整。宿主自定义 token 文件路径不会自动被中转脚本读取，需要明确对齐配置，并保持任何密钥覆盖值私密。
 
 可选 Streamable HTTP 默认关闭（`httpEnabled: false`）。启用后默认地址为 `http://127.0.0.1:8090/mcp`，使用 bearer token 认证。此可选 HTTP 监听没有由桥接提供 TLS 加密，不要将它暴露到不可信网络，也不要把 loopback 地址当成不同客户端之间的隔离。没有特殊需求时优先使用本地中转脚本。
 

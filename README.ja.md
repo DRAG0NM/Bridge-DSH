@@ -10,7 +10,7 @@
   <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-4D6BFE?style=flat-square&labelColor=1F2328">
   <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
   <img alt="Profiles" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
-  <img alt="MCP Tools" src="https://img.shields.io/badge/MCP%20tools-14-16A34A?style=flat-square&labelColor=1F2328">
+  <img alt="MCP Tools" src="https://img.shields.io/badge/MCP%20tools-16-16A34A?style=flat-square&labelColor=1F2328">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
@@ -69,13 +69,18 @@ codex mcp add dsh-harness -- node "/absolute/path/to/Bridge-DSH/dist-package/bin
 
 Harness 右下の **MCP** ピルを開いて有効化と既定ワークスペースを設定し、クライアントから `harness_status`、`bridge_doctor`、`list_models` を確認してからタスクを送信してください。
 
-## 公開される 14 個の MCP ツール
+## 公開される 16 個の MCP ツール
 
 | 分類 | ツール名 | 概要 |
 |---|---|---|
 | 診断・参照 | `harness_status`, `bridge_doctor`, `list_models`, `list_workspaces` | 現在の制約設定確認、ストレージ／パイプ／カタログの読み取り専用診断、許可モデル・ワークスペース一覧 |
-| タスク実行 | `run_task`, `start_task`, `wait_task`, `get_task`, `list_tasks`, `cancel_task` | 同期・バックグラウンド実行、進捗付き待機、`status` フィルタ検索、`settling`／切り詰め情報取得、キャンセル |
-| セッション管理 | `list_sessions`, `release_session`, `manage_sessions`, `delete_session` | `owned` / `liveStatus` の確認、自前アイドルハンドルの解放、一括アーカイブ／復元（完全削除は常に拒否） |
+| タスク実行 | `run_task`, `start_task`, `wait_task`, `get_task`, `wait_any`, `list_tasks`, `cancel_task` | 同期・バックグラウンド実行、進捗付き待機、いずれかのタスクの完了待ち、`status` フィルタ検索、`settling`／切り詰め情報取得、キャンセル |
+| セッション管理 | `list_sessions`, `release_session`, `get_session_result`, `manage_sessions`, `delete_session` | `owned` / `liveStatus` の確認、自前アイドルハンドルの解放、セッションの最新結果取得、一括アーカイブ／復元（完全削除は常に拒否） |
+
+- 1 回の `wait_task` では `timeoutSec` を 300 秒以下にしてください。タイムアウトしてもタスクはキャンセルされないため、同じ `taskId` で再度待機できます。
+- `verbose: false` は簡易ビュー（`taskPreview` と `result.recentTools`）を返し、完全な `task` と `result.toolCalls` は含みません。`run_task`、`wait_task`、`get_task` は完全ビューが既定、`wait_any` と `get_session_result` は簡易ビューが既定です。
+- 1 回のリクエストが `TRANSPORT` で失敗した場合、短い待機後に 1 回だけ自動再試行します。`TRANSPORT` が 2 回続くとタスクは `failed` になります。
+- ツールバー以外のホスト設定（`maxConcurrentTasks`、既定 `2` など）を変更するとプラグインが再読み込みされ、プラグインが保持する実行中タスクはキャンセルされます。他のコンポーネントが所有する接続タスクは detach され `interrupted` になります。活動中のタスクがないときに変更してください。
 
 ## 接続と権限の境界
 
@@ -86,7 +91,7 @@ Harness 右下の **MCP** ピルを開いて有効化と既定ワークスペー
 ## 検証状況
 
 - **オフライン検証（`npm run check`）**：`0.2.2-rc.1` 依存環境で全項目通過（型チェック、ビルド、6 つのテストスイート、`verify-dist.mjs`）。CI は Ubuntu と Windows（Node 22）で実行されます。
-- **隔離 `0.2.2-rc.5` Web 実機**：`dsh plugin --profile web add`、起動、TLS パイプ接続、14 ツール登録、`harness_status` / `bridge_doctor` / `list_models` / `list_workspaces`、実ブラウザ上での `shell.overlay` ツールバー描画と操作を確認済みです。
+- **隔離 `0.2.2-rc.5` Web 実機**：`dsh plugin --profile web add`、起動、TLS パイプ接続、16 ツール登録、`harness_status` / `bridge_doctor` / `list_models` / `list_workspaces`、実ブラウザ上での `shell.overlay` ツールバー描画と操作を確認済みです。
 - **未検証項目**：実認証情報を用いたモデル／ツール往復、サイドバーのセッション `…` メニュー操作、`0.2.2+` Desktop 実機バイナリ、macOS/Linux 実機。詳細は [docs/development-plan.md](docs/development-plan.md) を参照してください。
 
 ## ドキュメント

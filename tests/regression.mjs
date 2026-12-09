@@ -358,5 +358,104 @@ await test('summarize records truncation metadata when text or tool calls exceed
  assert.equal(r.body.result.textTruncated,true);assert.equal(r.body.result.totalTextLength,20500);assert.equal(r.body.result.finalText.length,20000)
  assert.equal(r.body.result.toolCallsTruncated,true);assert.equal(r.body.result.totalToolCalls,55);assert.equal(r.body.result.toolCalls.length,50)
 })
+// ---- Wave 5A: wait_any, compact task views, get_session_result, TRANSPORT retry ----
+// The offline fixture cannot raise a real transport error, so the test turns the
+// fixture's thrown stream error into the official turn/end reason the retry watches.
+const transportFixture=(f,{failAttempts=1,onFailureEnd}={})=>{
+ const state={attempts:0,failAttempts}
+ f.ctx.on('llm/stream',(_request,next)=>{state.attempts++;if(state.attempts<=state.failAttempts)throw new Error('TRANSPORT: fixture connection reset');return next()})
+ const create=f.ctx.agents.create
+ f.ctx.agents.create=async options=>{
+  const handle=await create(options),session=handle.agent.session,append=session.append.bind(session)
+  session.append=(type,data)=>{
+   if(type==='turn/end'&&data?.reason?.kind==='error'&&String(data.reason.error?.message??'').startsWith('TRANSPORT')){
+    data={...data,reason:{...data.reason,error:{...data.reason.error,code:'TRANSPORT'}}}
+    onFailureEnd?.()
+   }
+   return append(type,data)
+  }
+  return handle
+ }
+ return state
+}
+await test('wait_any returns the first finished task while the rest keep running',async f=>{
+ const first=await f.call('start_task',{task:'slow:150 first'}),second=await f.call('start_task',{task:'slow:900 second'})
+ const r=await f.call('wait_any',{taskIds:[first.body.taskId,second.body.taskId]})
+ assert.equal(r.error,false);assert.equal(r.body.timedOut,false);assert.equal(r.body.completed.length,1);assert.equal(r.body.completed[0].taskId,first.body.taskId)
+ const view=r.body.completed[0]
+ assert.equal(view.status,'done');assert.equal(typeof view.taskPreview,'string');assert.equal(view.task,undefined);assert.equal(view.result.toolCalls,undefined);assert.ok(Array.isArray(view.result.recentTools))
+ assert.equal(r.body.pending.length,1);assert.equal(r.body.pending[0].taskId,second.body.taskId);assert.ok(['queued','running'].includes(r.body.pending[0].status));assert.ok(r.body.pending[0].summary)
+ assert.equal(r.body.nextAction,undefined)
+ assert.equal((await f.call('wait_task',{taskId:second.body.taskId})).body.status,'done')
+})
+await test('wait_any timeout reports the pending tasks without cancelling them',async f=>{
+ const a=await f.call('start_task',{task:'slow:700 a'}),b=await f.call('start_task',{task:'slow:800 b'})
+ const r=await f.call('wait_any',{taskIds:[a.body.taskId,b.body.taskId],timeoutSec:0.15})
+ assert.equal(r.body.timedOut,true);assert.deepEqual(r.body.completed,[]);assert.equal(r.body.pending.length,2);assert.equal(r.body.nextAction,'wait_any')
+ assert.equal((await f.call('get_task',{taskId:a.body.taskId})).body.status,'running')
+ assert.equal((await f.call('wait_task',{taskId:a.body.taskId})).body.status,'done')
+ assert.equal((await f.call('wait_task',{taskId:b.body.taskId})).body.status,'done')
+})
+await test('wait_any rejects an unknown task id before waiting',async f=>{
+ const r=await f.call('wait_any',{taskIds:['task-does-not-exist']})
+ assert.equal(r.error,true);assert.match(String(r.body),/不存在/)
+})
+await test('wait_task and get_task default to the full view and honour verbose:false',async f=>{
+ const task='v'.repeat(200)
+ const run=await f.call('run_task',{task}),id=run.body.taskId
+ assert.equal(run.body.task,task)
+ const full=await f.call('get_task',{taskId:id})
+ assert.equal(full.body.task,task);assert.ok(Array.isArray(full.body.result.toolCalls))
+ const compact=await f.call('get_task',{taskId:id,verbose:false})
+ assert.equal(compact.body.task,undefined);assert.equal(compact.body.taskPreview.length,120);assert.match(compact.body.taskPreview,/^v{120}$/)
+ assert.equal(compact.body.result.toolCalls,undefined);assert.ok(Array.isArray(compact.body.result.recentTools));assert.match(compact.body.result.finalText,/fixture completed/)
+ const waited=await f.call('wait_task',{taskId:id,verbose:false})
+ assert.equal(waited.body.task,undefined);assert.equal(waited.body.taskPreview.length,120)
+})
+await test('wait_task timeout on a live task points at wait_task again',async f=>{
+ const t=await f.call('start_task',{task:'slow:400 later'})
+ const r=await f.call('wait_task',{taskId:t.body.taskId,timeoutSec:0.1})
+ assert.equal(r.body.nextAction,'wait_task');assert.equal(r.body.status,'running');assert.ok(r.body.summary)
+ const done=await f.call('wait_task',{taskId:t.body.taskId})
+ assert.equal(done.body.status,'done');assert.equal(done.body.nextAction,undefined)
+})
+await test('get_session_result reads terminal results, live output and disk-only sessions',async f=>{
+ const run=await f.call('run_task',{task:'session result terminal'}),id=run.body.sessionId
+ const compact=await f.call('get_session_result',{sessionId:id})
+ assert.equal(compact.body.status,'done');assert.equal(compact.body.task,undefined);assert.equal(typeof compact.body.taskPreview,'string')
+ assert.equal(compact.body.result.toolCalls,undefined);assert.ok(Array.isArray(compact.body.result.recentTools))
+ const full=await f.call('get_session_result',{sessionId:id,verbose:true})
+ assert.equal(full.body.status,'done');assert.ok(Array.isArray(full.body.result.toolCalls));assert.equal(full.body.task,'session result terminal')
+ const liveId='session-wave5-live'
+ f.live.set(liveId,f.agent(liveId,{provider:'p',model:'a'},[],[{role:'user',content:[{type:'text',text:'hi'}]},{role:'assistant',content:[{type:'text',text:'live output only'}]}]))
+ const live=await f.call('get_session_result',{sessionId:liveId})
+ assert.equal(live.body.sessionId,liveId);assert.equal(live.body.taskId,undefined);assert.equal(live.body.result.finalText,'live output only')
+ await f.sessionFile('session-wave5-disk',{mcp:true})
+ const disk=await f.call('get_session_result',{sessionId:'session-wave5-disk'})
+ assert.deepEqual([disk.body.status,disk.body.result],['disk-only',null])
+ const missing=await f.call('get_session_result',{sessionId:'session-wave5-missing'})
+ assert.equal(missing.error,true);assert.match(String(missing.body),/SESSION_NOT_FOUND/)
+})
+await test('a TRANSPORT failure retries once and keeps the final result',async f=>{
+ const transport=transportFixture(f,{failAttempts:1})
+ const r=await f.call('run_task',{task:'transport retry once'})
+ assert.equal(r.body.status,'done');assert.equal(r.body.transportRetries,1);assert.match(r.body.result.finalText,/fixture completed/)
+ assert.equal(transport.attempts,2);assert.equal(f.requests.length,1);assert.equal(f.requests[0].text,'transport retry once')
+})
+await test('two consecutive TRANSPORT failures stay failed without another request',async f=>{
+ const transport=transportFixture(f,{failAttempts:2})
+ const r=await f.call('run_task',{task:'transport fails twice'})
+ assert.equal(r.body.status,'failed');assert.equal(r.body.termination.kind,'error');assert.match(String(r.body.error),/TRANSPORT/)
+ assert.equal(r.body.transportRetries,1);assert.equal(transport.attempts,2);assert.equal(f.requests.length,0)
+})
+await test('cancelling during the TRANSPORT backoff never sends the retry',async f=>{
+ const ended=gate()
+ const transport=transportFixture(f,{failAttempts:2,onFailureEnd:()=>ended.resolve()})
+ const t=await f.call('start_task',{task:'transport cancel backoff'})
+ await ended.promise
+ await f.call('cancel_task',{taskId:t.body.taskId})
+ const r=await f.call('wait_task',{taskId:t.body.taskId})
+ assert.equal(r.body.status,'cancelled');assert.equal(r.body.transportRetries,undefined);assert.equal(transport.attempts,1);assert.equal(f.requests.length,0)
+})
 console.log(`REGRESSION ${passed} passed, ${failures} failed`)
 process.exitCode=failures?1:0

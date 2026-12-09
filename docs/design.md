@@ -187,7 +187,10 @@ stateDiagram-v2
 
 - 状态：`queued → running ⇄ waiting_approval → done | failed | cancelled | interrupted`。
 - 并发：`maxConcurrentTasks`（默认 2）信号量；同一 `sessionId` 由会话锁串行化。
-- `run_task` 等待完成；`start_task` 立即返回；`wait_task` 可带 `timeoutSec`，超时不取消任务；`get_task` 非阻塞；`cancel_task` 请求取消。
+- `run_task` 等待完成；`start_task` 立即返回；`wait_task` 可带 `timeoutSec`，超时不取消任务；`wait_any` 等待任一任务结束、其余继续运行；`get_task` 非阻塞；`cancel_task` 请求取消。
+- 视图精简：`run_task` / `wait_task` / `get_task` 的 `verbose` 默认 `true`（兼容完整视图）；`wait_any` / `get_session_result` 的 `verbose` 默认 `false`。精简视图用 `taskPreview`（前 120 字符）与 `result.recentTools`（最后 5 个工具名）代替 `task` 与 `result.toolCalls`。
+- 继续等待提示：`wait_task` 超时且任务仍活跃时返回 `nextAction: "wait_task"`；`wait_any` 在没有任务完成时返回 `nextAction: "wait_any"`。
+- `TRANSPORT` 瞬时错误：单次请求以 `turn/end` 的 `error.code === 'TRANSPORT'` 结束时，退避约 500ms 后自动重试 1 次（记为 `transportRetries: 1`，已完成的进展与结果保留）；已有一次重试、输入被丢弃、任务已取消或配置版本变化时不重试，连续两次 `TRANSPORT` 失败如实判为 `failed`。
 - `list_tasks` 支持 `activeOnly`、`status[]`（7 种状态多选）、`limit`（默认 20）；当已取消但 runtime 仍在收敛时返回 `settling: true`。
 - MCP 进度：客户端提供 progress token 时约每 30 秒发送一次（`DSH_MCP_BRIDGE_PROGRESS_MS` 可调）。
 - 终止判定基于 `foldConsumedWork` 对**本任务 `eventBaseline` 之后**事件的折叠：
@@ -217,7 +220,7 @@ stateDiagram-v2
 
 ---
 
-## 8. 14 个 MCP 工具契约
+## 8. 16 个 MCP 工具契约
 
 所有工具通过 stdio 的 MCP 工具面暴露；错误以 `isError: true` 的文本返回。除 `harness_status` 与 `bridge_doctor` 外，其余所有工具都受 `enabled` 开关约束（关闭时直接拒绝）。
 
@@ -229,14 +232,16 @@ stateDiagram-v2
 | 4 | `list_workspaces` | 无 | `{id,title,path,sessions,isDefault}[]` |
 | 5 | `list_sessions` | `workspace`，`includeArchived?` | `{workspace,sessions:[{sessionId,version,title,mcp,archived,pinned,live,owned,liveStatus,updatedAt}]}` |
 | 6 | `release_session` | `sessionId` | 见 §5；只释放空闲 owned |
-| 7 | `run_task` | `task`，`workspace?`，`sessionId?`，`provider?`，`model?`，`reasoningEffort?`，`title?` | 阻塞到任务终态，返回 task view |
-| 8 | `start_task` | 同上 | 立即返回 task view |
-| 9 | `wait_task` | `taskId`，`timeoutSec?` | 等待/超时返回 task view；不取消 |
-| 10 | `get_task` | `taskId` | 即时 task view |
-| 11 | `list_tasks` | `activeOnly?`，`status?: TaskStatus[]`，`limit?` | 任务摘要行（含 `settling?`） |
-| 12 | `cancel_task` | `taskId` | 请求取消，返回 task view |
-| 13 | `delete_session` | `sessionId`，`confirm` | `confirm:false` 预览；`confirm:true` 始终 `PERMANENT_DELETE_UNSUPPORTED` |
-| 14 | `manage_sessions` | `workspace`，`action`，`mcpOnly?`，`olderThanDays?`，`includeArchived?`，`confirm?`，`previewToken?` | 归档/取消归档；`delete` 仅预览后拒绝 |
+| 7 | `run_task` | `task`，`workspace?`，`sessionId?`，`provider?`，`model?`，`reasoningEffort?`，`title?`，`verbose?` | 阻塞到任务终态，返回 task view（`verbose` 默认 `true`） |
+| 8 | `start_task` | 同上（无 `verbose`） | 立即返回完整 task view |
+| 9 | `wait_task` | `taskId`，`timeoutSec?`，`verbose?` | 等待/超时返回 task view；不取消；活跃任务超时附 `nextAction: "wait_task"` |
+| 10 | `get_task` | `taskId`，`verbose?` | 即时 task view（`verbose` 默认 `true`） |
+| 11 | `wait_any` | `taskIds[]`，`timeoutSec?`，`verbose?` | 等待任一任务结束，返回 `{ timedOut, completed, pending, nextAction? }`；其余任务继续运行（`verbose` 默认 `false`） |
+| 12 | `get_session_result` | `sessionId`，`verbose?` | 只读返回会话最近结果或状态；仅有磁盘会话返回 `status: "disk-only"`（`verbose` 默认 `false`） |
+| 13 | `list_tasks` | `activeOnly?`，`status?: TaskStatus[]`，`limit?` | 任务摘要行（含 `settling?`） |
+| 14 | `cancel_task` | `taskId` | 请求取消，返回 task view |
+| 15 | `delete_session` | `sessionId`，`confirm` | `confirm:false` 预览；`confirm:true` 始终 `PERMANENT_DELETE_UNSUPPORTED` |
+| 16 | `manage_sessions` | `workspace`，`action`，`mcpOnly?`，`olderThanDays?`，`includeArchived?`，`confirm?`，`previewToken?` | 归档/取消归档；`delete` 仅预览后拒绝 |
 
 ### task view（`run_task` / `start_task` / `wait_task` / `get_task` / `cancel_task`）
 
@@ -300,7 +305,8 @@ stateDiagram-v2
 | 验证 | 状态 |
 | --- | --- |
 | 0.2.2-rc.1 离线全套（typecheck/build/6 套/verify-dist） | 已覆盖 |
-| 0.2.2-rc.5 隔离安装、启动、管道、MCP 14 工具、Web client 资源 200 | 已覆盖（2026-12-08） |
+| 0.2.2-rc.5 隔离安装、启动、管道、MCP 14 工具、Web client 资源 200 | 已覆盖（2026-12-08，Wave 5A 前） |
+| Wave 5B：16 工具契约、`wait_any` / `get_session_result` / `verbose` / `TRANSPORT` 重试的离线回归 | 已覆盖（离线）；rc.5 真机 16 工具未重跑 |
 | Style A 工具栏真实浏览器渲染与交互（`shell.overlay`、`MCP` 胶囊、弹窗、标签与开关切换无 `.dmb-error`） | 已覆盖（2026-12-08，`0.2.2-rc.5` 隔离 `DSH_HOME`；实机图 `docs/images/toolbar.png`；侧边栏“…”菜单未单独点击） |
 | 带真实模型凭证的完整聊天回合 | **未覆盖**（隔离环境无凭证） |
 | `0.2.2+` Desktop 二进制安装/运行（同一 `dist-package/`） | **未覆盖**；与 Web 共享前端与核心契约，但未在本机实跑 |

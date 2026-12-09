@@ -2,7 +2,7 @@
 
 English | [简体中文](usage.zh-CN.md) | [README](../README.md)
 
-This page documents bridge **0.3.0** for Harness **`web` and `desktop` profiles** (0.2.2+). Both profiles expose the same 14 tools; the local verification in this repository is on `0.2.2-rc.5` Web. For model/approval configuration see [configuration](configuration.md); for architecture and ownership invariants see [design](design.md).
+This page documents bridge **0.3.0** for Harness **`web` and `desktop` profiles** (0.2.2+). Both profiles expose the same 16 tools; the local verification in this repository is on `0.2.2-rc.5` Web. For model/approval configuration see [configuration](configuration.md); for architecture and ownership invariants see [design](design.md).
 
 ## First task
 
@@ -22,7 +22,7 @@ This launches model work and can incur provider charges. Omitted model/provider/
 
 ## Tool reference
 
-There are 14 tools. Every error is returned as an `isError: true` text result.
+There are 16 tools. Every error is returned as an `isError: true` text result.
 
 | Tool | Inputs | Purpose |
 | --- | --- | --- |
@@ -32,10 +32,12 @@ There are 14 tools. Every error is returned as an `isError: true` text result.
 | `list_workspaces` | none | Harness workspace IDs, titles, paths, session counts, default flag |
 | `list_sessions` | `workspace` required, `includeArchived?` | Session rows with `mcp`, `archived`, `pinned`, `live`, `owned`, `liveStatus` |
 | `release_session` | `sessionId` | Release an idle bridge-owned live agent; never disposes another owner's agent |
-| `run_task` | `task`, `workspace?`, `sessionId?`, `provider?`, `model?`, `reasoningEffort?`, `title?` | Start and wait for one task |
-| `start_task` | same | Start a task and return its `taskId` without waiting |
-| `wait_task` | `taskId`, `timeoutSec?` | Wait by `taskId`; the timeout bounds this wait, not the task |
-| `get_task` | `taskId` | Immediate task snapshot |
+| `run_task` | `task`, `workspace?`, `sessionId?`, `provider?`, `model?`, `reasoningEffort?`, `title?`, `verbose?` | Start and wait for one task; `verbose` defaults to `true` |
+| `start_task` | same, without `verbose` | Start a task and return its `taskId` without waiting (full view) |
+| `wait_task` | `taskId`, `timeoutSec?`, `verbose?` | Wait by `taskId`; the timeout bounds this wait, not the task. `verbose` defaults to `true` |
+| `get_task` | `taskId`, `verbose?` | Immediate task snapshot; `verbose` defaults to `true` |
+| `wait_any` | `taskIds[]`, `timeoutSec?`, `verbose?` | Wait until any listed task finishes; the others keep running. `verbose` defaults to `false` |
+| `get_session_result` | `sessionId`, `verbose?` | Read-only latest result or current state for a session; `verbose` defaults to `false` |
 | `list_tasks` | `activeOnly?`, `status?: TaskStatus[]`, `limit?` | Find recent tasks; default limit 20 |
 | `cancel_task` | `taskId` | Request cancellation; check the resulting state |
 | `delete_session` | `sessionId`, `confirm` | `confirm:false` previews; `confirm:true` always refuses permanent deletion |
@@ -77,7 +79,7 @@ Each row: `sessionId`, `version`, `title`, `mcp`, `archived`, `pinned`, `live`, 
 
 ### Task view
 
-`run_task`, `start_task`, `wait_task`, `get_task`, and `cancel_task` return `{ taskId, ...record, settling?, summary?, idleSec? }`. Important fields:
+`run_task`, `start_task`, `wait_task`, `get_task`, and `cancel_task` return `{ taskId, ...record, settling?, summary?, idleSec? }`. `run_task`, `wait_task`, and `get_task` accept `verbose` and default to the full view; `wait_any` and `get_session_result` default to the compact view. With `verbose: false` the view keeps `taskPreview` (the first 120 characters of the task) and `result.recentTools` (the last five tool names) in place of the full `task` and `result.toolCalls`. `wait_task` adds `nextAction: "wait_task"` when its timeout expires while the task is still active; `wait_any` returns `{ timedOut, completed, pending, nextAction? }` and adds `nextAction: "wait_any"` when nothing has finished. Important fields:
 
 - `status`, `task`, `createdAt`/`startedAt`/`finishedAt`, `sessionId`, `workspace`, `cwd`.
 - `provider`, `model`, `reasoningEffort`, `requestedSelection`, `effectiveSelection`, `configVersion`, `configSource`, `selectionEvidence`, `requestCount`.
@@ -95,8 +97,13 @@ The bridge does not impose a duration-based task cancellation. MCP clients can s
 For clients with short call limits:
 
 1. Call `start_task` once and save its `taskId`.
-2. Call `wait_task` with a timeout shorter than the client's call timeout, for example `{"taskId":"<returned task ID>","timeoutSec":45}`.
+2. Call `wait_task` with a timeout shorter than the client's call timeout, for example `{"taskId":"<returned task ID>","timeoutSec":45}`. Keep a single wait at or below 300 seconds.
 3. If the task is still active, wait again when appropriate. Avoid tight `get_task` polling.
+4. To watch several tasks in one call, pass their IDs to `wait_any`; it returns as soon as one finishes, with compact views of finished tasks and brief rows for the pending ones. Its timeout does not cancel them.
+5. To read a result later, or from a client that only has the session, call `get_session_result` with the `sessionId`. It is read-only and defaults to the compact view; `verbose: true` returns the full one. A session that exists only on disk returns `status: "disk-only"` with `result: null`.
+6. A single request that fails with `TRANSPORT` is retried once after a short backoff, keeping work already completed. Two consecutive `TRANSPORT` failures end the task as `failed`.
+
+Changing `maxConcurrentTasks` (default `2`) or another non-toolbar host setting triggers a plugin reload. A reload cancels tasks the plugin holds (non-owned attached work detaches as `interrupted`), so change such settings while no task is active.
 
 A wait timeout or lost client connection does not request cancellation. Reconnect and use `list_tasks` (optionally `status:["interrupted","failed"]`) to find the task before submitting duplicate work. On a Harness restart, inspect whether a task is `interrupted`; the bridge does not promise that every in-flight operation survives a process exit.
 

@@ -10,7 +10,7 @@
   <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-4D6BFE?style=flat-square&labelColor=1F2328">
   <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
   <img alt="Profile" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
-  <img alt="MCP-Tools" src="https://img.shields.io/badge/MCP%20tools-14-16A34A?style=flat-square&labelColor=1F2328">
+  <img alt="MCP-Tools" src="https://img.shields.io/badge/MCP%20tools-16-16A34A?style=flat-square&labelColor=1F2328">
   <img alt="Lizenz" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
@@ -69,13 +69,18 @@ codex mcp add dsh-harness -- node "/absoluter/pfad/Bridge-DSH/dist-package/bin/s
 
 Öffnen Sie unten rechts die **MCP**-Kapsel in Harness, aktivieren Sie die Bridge, wählen Sie einen Standard-Workspace und prüfen Sie `harness_status`, `bridge_doctor` und `list_models`.
 
-## Bereitgestellte MCP-Tools (14)
+## Bereitgestellte MCP-Tools (16)
 
 | Gruppe | Tools | Funktion |
 |---|---|---|
 | Diagnose & Übersicht | `harness_status`, `bridge_doctor`, `list_models`, `list_workspaces` | Konfiguration prüfen, Nur-Lese-Diagnose zu Storage/Pipe/Katalog ausführen, erlaubte Modelle & Workspaces listen |
-| Aufgabenausführung | `run_task`, `start_task`, `wait_task`, `get_task`, `list_tasks`, `cancel_task` | Aufgaben synchron oder im Hintergrund starten, mit Fortschritt warten, nach `status` filtern, `settling`/Kürzung prüfen, abbrechen |
-| Sitzungszyklus | `list_sessions`, `release_session`, `manage_sessions`, `delete_session` | `owned`/`liveStatus` abfragen, eigene inaktive Handles entladen, stapelweise archivieren/wiederherstellen (dauerhaftes Löschen immer blockiert) |
+| Aufgabenausführung | `run_task`, `start_task`, `wait_task`, `get_task`, `wait_any`, `list_tasks`, `cancel_task` | Aufgaben synchron oder im Hintergrund starten, mit Fortschritt warten, auf die erste beendete Aufgabe warten, nach `status` filtern, `settling`/Kürzung prüfen, abbrechen |
+| Sitzungszyklus | `list_sessions`, `release_session`, `get_session_result`, `manage_sessions`, `delete_session` | `owned`/`liveStatus` abfragen, eigene inaktive Handles entladen, das letzte Ergebnis einer Sitzung lesen, stapelweise archivieren/wiederherstellen (dauerhaftes Löschen immer blockiert) |
+
+- Ein `wait_task`-Aufruf sollte `timeoutSec` von höchstens 300 Sekunden verwenden; ein Timeout bricht die Aufgabe nicht ab, warten Sie mit derselben `taskId` erneut.
+- `verbose: false` liefert die kompakte Ansicht (`taskPreview` und `result.recentTools`) ohne vollständige `task` und `result.toolCalls`. `run_task`, `wait_task` und `get_task` liefern standardmäßig die vollständige Ansicht, `wait_any` und `get_session_result` die kompakte.
+- Eine Anfrage, die mit `TRANSPORT` scheitert, wird nach kurzer Pause einmal wiederholt; zwei aufeinanderfolgende `TRANSPORT`-Fehler beenden die Aufgabe als `failed`.
+- Das Ändern von Host-Einstellungen außerhalb der Toolbar (etwa `maxConcurrentTasks`, Standard `2`) lädt das Plugin neu und bricht die vom Plugin gehaltenen Aufgaben ab; angehängte Arbeit eines anderen Eigentümers wird als `interrupted` detachiert. Ändern Sie sie, solange keine Aufgabe aktiv ist.
 
 ## Verbindung und Berechtigungsgrenzen
 
@@ -86,7 +91,7 @@ codex mcp add dsh-harness -- node "/absoluter/pfad/Bridge-DSH/dist-package/bin/s
 ## Verifizierungsstand
 
 - **Offline-Gate (`npm run check`):** bestanden auf `0.2.2-rc.1` (TypeScript, Build, 6 Testsuiten und `scripts/verify-dist.mjs`). CI läuft auf `ubuntu-latest` und `windows-latest` (Node 22).
-- **Isolierter `0.2.2-rc.5`-Web-Host:** Installation per `dsh plugin --profile web add`, Start, TLS-gepinntes stdio-Relay, 14 MCP-Tools, `harness_status`/`bridge_doctor`/`list_models`/`list_workspaces`, Web-Client-Laden sowie Rendering und Umschalten der `shell.overlay`-Steuerleiste im echten Browser ohne UI-Fehler geprüft.
+- **Isolierter `0.2.2-rc.5`-Web-Host:** Installation per `dsh plugin --profile web add`, Start, TLS-gepinntes stdio-Relay, 16 MCP-Tools, `harness_status`/`bridge_doctor`/`list_models`/`list_workspaces`, Web-Client-Laden sowie Rendering und Umschalten der `shell.overlay`-Steuerleiste im echten Browser ohne UI-Fehler geprüft.
 - **Lokal nicht getestet:** vollständiger Modell-/Tool-Durchlauf mit echten Zugangsdaten, Klick auf das Seitenleisten-Sitzungsmenü `…`, `0.2.2+`-Desktop-Binary sowie macOS/Linux-Hosts. Details in [docs/development-plan.md](docs/development-plan.md).
 
 ## Dokumentation

@@ -10,7 +10,7 @@
   <img alt="版本" src="https://img.shields.io/badge/version-0.3.0-4D6BFE?style=flat-square&labelColor=1F2328">
   <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
   <img alt="支援環境" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
-  <img alt="MCP 工具" src="https://img.shields.io/badge/MCP%20tools-14-16A34A?style=flat-square&labelColor=1F2328">
+  <img alt="MCP 工具" src="https://img.shields.io/badge/MCP%20tools-16-16A34A?style=flat-square&labelColor=1F2328">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
@@ -69,13 +69,18 @@ codex mcp add dsh-harness -- node "/絕對路徑/Bridge-DSH/dist-package/bin/std
 
 打開 Harness 右下角的 **MCP** 膠囊確認已開啟、選好預設工作區，並先從客戶端呼叫 `harness_status`、`bridge_doctor` 與 `list_models` 確認連線後再執行任務。
 
-## 提供的 14 個 MCP 工具
+## 提供的 16 個 MCP 工具
 
 | 分類 | 工具 | 用途 |
 |---|---|---|
 | 診斷與查詢 | `harness_status`、`bridge_doctor`、`list_models`、`list_workspaces` | 檢視橋接設定、執行唯讀儲存／管線／模型目錄檢查、列出可用模型與工作區 |
-| 任務執行 | `run_task`、`start_task`、`wait_task`、`get_task`、`list_tasks`、`cancel_task` | 同步或背景執行任務、帶進度等待、依 `status` 篩選找回任務、檢視 `settling` 與截斷標記、取消任務 |
-| 會話生命週期 | `list_sessions`、`release_session`、`manage_sessions`、`delete_session` | 檢視 `owned` / `liveStatus` 狀態、釋放閒置自有控制碼、批次封存／取消封存（永久刪除一律拒絕） |
+| 任務執行 | `run_task`、`start_task`、`wait_task`、`get_task`、`wait_any`、`list_tasks`、`cancel_task` | 同步或背景執行任務、帶進度等待、等待任一個任務先完成、依 `status` 篩選找回任務、檢視 `settling` 與截斷標記、取消任務 |
+| 會話生命週期 | `list_sessions`、`release_session`、`get_session_result`、`manage_sessions`、`delete_session` | 檢視 `owned` / `liveStatus` 狀態、釋放閒置自有控制碼、依會話讀取最近結果、批次封存／取消封存（永久刪除一律拒絕） |
+
+- 單次 `wait_task` 的 `timeoutSec` 建議不超過 300 秒；逾時不會取消任務，可用同一 `taskId` 再次等待。
+- `verbose: false` 回傳精簡檢視（`taskPreview` 與 `result.recentTools`），不包含完整 `task` 與 `result.toolCalls`。`run_task`、`wait_task`、`get_task` 預設完整檢視，`wait_any` 與 `get_session_result` 預設精簡檢視。
+- 單次請求遇到 `TRANSPORT` 暫時性錯誤會自動重試 1 次；連續兩次 `TRANSPORT` 失敗才把任務判為 `failed`。
+- 在工具列之外修改宿主設定（如 `maxConcurrentTasks`，預設 `2`）會觸發外掛重新載入，並取消外掛持有中的執行任務；由其他元件擁有的附著任務會 detach 並標為 `interrupted`。請在沒有活動任務時修改。
 
 ## 連線與權限邊界
 
@@ -86,7 +91,7 @@ codex mcp add dsh-harness -- node "/絕對路徑/Bridge-DSH/dist-package/bin/std
 ## 驗證現況
 
 - **離線門禁（`npm run check`）**：於 `0.2.2-rc.1` 相依套件全量通過（`tsc -p .`、`build.mjs`、`smoke`、`units`、`regression`、`pipe-security`、`recheck`、`maintenance` 與 `scripts/verify-dist.mjs`）；CI 於 Ubuntu 與 Windows（Node 22）執行。
-- **隔離 `0.2.2-rc.5` Web 實機**：實測通過 `dsh plugin --profile web add`、啟動、TLS 管線連線、14 個工具註冊、`harness_status` / `bridge_doctor` / `list_models` / `list_workspaces`，以及真實瀏覽器內 `shell.overlay` 工具列渲染與切換（無介面錯誤）。
+- **隔離 `0.2.2-rc.5` Web 實機**：實測通過 `dsh plugin --profile web add`、啟動、TLS 管線連線、16 個工具註冊、`harness_status` / `bridge_doctor` / `list_models` / `list_workspaces`，以及真實瀏覽器內 `shell.overlay` 工具列渲染與切換（無介面錯誤）。
 - **本機尚未涵蓋**：帶真實供應商憑證的模型／工具完整回合、側邊欄會話 `…` 選單實機點擊、`0.2.2+` Desktop 二進位實機，以及 macOS/Linux 實機。細節見 [docs/development-plan.md](docs/development-plan.md)。
 
 ## 相關文件

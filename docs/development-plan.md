@@ -106,6 +106,12 @@ rc.5 兼容（只读）结论：
 - 文档：本目录下所有用户/社区文档机械对齐新名与双端安装表述；`THIRD_PARTY_NOTICES` 保留上游 `FishCityBee/dsh-mcp-bridge` 归属不变。
 - 验证：离线 `npm run check` 全绿；`0.2.2-rc.5` Web 的安装/管道/MCP/浏览器工具栏已实测；**`0.2.2+` Desktop 二进制未在本机运行**。
 
+### Wave 5：PR #2/#3 反馈收口（本次）
+
+- Wave 5A（协调侧）：`src/index.ts`、`src/tasks.ts` 增加 `wait_any` 与 `get_session_result`（工具 14 → 16）、精简 task view（`verbose`、`taskPreview`、`result.recentTools`）、`wait_task` 活跃超时的 `nextAction`、`TRANSPORT` 瞬时错误自动重试 1 次（`transportRetries`），并在续跑前等待 owned / live agent 收敛。
+- Wave 5B（单人执行）：`tests/smoke.mjs` 工具数断言更新为 16 并校验 `wait_any`、`get_session_result`；`tests/regression.mjs` 新增 9 例，覆盖 `wait_any` 先完成即返回与超时不取消、未知 `taskId`、`verbose` 默认值与精简字段、`wait_task` 的 `nextAction`、`get_session_result` 的终态／live／仅磁盘／未知会话、`TRANSPORT` 重试 1 次与连续两次失败、退避期间取消不重发；6 份 README、`docs/usage*.md`、`docs/configuration*.md`、`docs/design.md` 同步 16 工具与上述行为。
+- 验证：`npm run check` 退出码 0（smoke 34、units 10、regression 59、pipe-security 8、recheck 16、maintenance 20、`verify-dist` 通过）。`0.2.2-rc.5` 真机未重跑 16 工具，Wave 2A 的 14 工具实测记录保留。
+
 ---
 
 ## 3. 兼容矩阵

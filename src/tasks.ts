@@ -52,6 +52,7 @@ export interface StoredTask {
   selectionEvidence?: 'llm/stream'
   requestCount?: number
   eventBaseline?: number
+  transportRetries?: number
   termination?: { kind: string; error?: { code: string; message: string }; reason?: { kind: string }; droppedUnrun?: boolean; consumedEnd?: TurnEndReason }
   approval?: { mode: string; source: string; preset?: string; sandbox?: string; persistentGrants: false }
   approvalDiagnostics?: { tool: string; outcome?: string; reason: string }[]

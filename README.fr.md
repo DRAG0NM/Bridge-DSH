@@ -10,7 +10,7 @@
   <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-4D6BFE?style=flat-square&labelColor=1F2328">
   <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
   <img alt="Profils" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
-  <img alt="Outils MCP" src="https://img.shields.io/badge/MCP%20tools-14-16A34A?style=flat-square&labelColor=1F2328">
+  <img alt="Outils MCP" src="https://img.shields.io/badge/MCP%20tools-16-16A34A?style=flat-square&labelColor=1F2328">
   <img alt="Licence" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
@@ -69,13 +69,18 @@ codex mcp add dsh-harness -- node "/chemin/absolu/Bridge-DSH/dist-package/bin/st
 
 Ouvrez la pilule **MCP** en bas à droite de Harness, activez-la, choisissez un espace de travail par défaut, puis testez `harness_status`, `bridge_doctor` et `list_models` depuis votre client.
 
-## Les 14 outils MCP exposés
+## Les 16 outils MCP exposés
 
 | Catégorie | Outils | Rôle |
 |---|---|---|
 | Diagnostic & découverte | `harness_status`, `bridge_doctor`, `list_models`, `list_workspaces` | Inspecter la configuration, exécuter un bilan de santé en lecture seule, lister modèles et espaces autorisés |
-| Exécution de tâches | `run_task`, `start_task`, `wait_task`, `get_task`, `list_tasks`, `cancel_task` | Lancer des tâches synchrones ou en arrière-plan, attendre avec progression, filtrer par `status`, observer `settling` et la troncature, annuler |
-| Cycle de session | `list_sessions`, `release_session`, `manage_sessions`, `delete_session` | Lire `owned` / `liveStatus`, libérer un handle inactif détenu par le pont, archiver/désarchiver par lot (la suppression définitive refuse toujours) |
+| Exécution de tâches | `run_task`, `start_task`, `wait_task`, `get_task`, `wait_any`, `list_tasks`, `cancel_task` | Lancer des tâches synchrones ou en arrière-plan, attendre avec progression, attendre la première tâche terminée, filtrer par `status`, observer `settling` et la troncature, annuler |
+| Cycle de session | `list_sessions`, `release_session`, `get_session_result`, `manage_sessions`, `delete_session` | Lire `owned` / `liveStatus`, libérer un handle inactif détenu par le pont, lire le dernier résultat d'une session, archiver/désarchiver par lot (la suppression définitive refuse toujours) |
+
+- Un appel `wait_task` doit utiliser un `timeoutSec` d'au plus 300 secondes ; un dépassement n'annule pas la tâche, réattendez avec le même `taskId`.
+- `verbose: false` renvoie la vue compacte (`taskPreview` et `result.recentTools`) sans le `task` complet ni `result.toolCalls`. `run_task`, `wait_task` et `get_task` renvoient la vue complète par défaut ; `wait_any` et `get_session_result` la vue compacte.
+- Une requête qui échoue avec `TRANSPORT` est retentée une fois après une courte pause ; deux échecs `TRANSPORT` consécutifs terminent la tâche en `failed`.
+- Modifier un réglage hôte hors barre d'outils (par exemple `maxConcurrentTasks`, par défaut `2`) recharge le plugin et annule les tâches qu'il détient ; le travail rattaché détenu par un autre composant est détaché en tant que `interrupted`. Modifiez ces réglages sans tâche active.
 
 ## Connexion et séparation des permissions
 
@@ -86,7 +91,7 @@ Ouvrez la pilule **MCP** en bas à droite de Harness, activez-la, choisissez un 
 ## État des vérifications
 
 - **Porte hors ligne (`npm run check`) :** verte sur `0.2.2-rc.1` (TypeScript, build, 6 suites de tests et `scripts/verify-dist.mjs`). Exécutée en CI sur `ubuntu-latest` et `windows-latest` (Node 22).
-- **Hôte Web isolé `0.2.2-rc.5` :** installation `dsh plugin --profile web add`, démarrage, relais TLS, 14 outils MCP, `harness_status` / `bridge_doctor` / `list_models` / `list_workspaces`, chargement client Web et interaction réelle avec le panneau `shell.overlay` vérifiés sans erreur.
+- **Hôte Web isolé `0.2.2-rc.5` :** installation `dsh plugin --profile web add`, démarrage, relais TLS, 16 outils MCP, `harness_status` / `bridge_doctor` / `list_models` / `list_workspaces`, chargement client Web et interaction réelle avec le panneau `shell.overlay` vérifiés sans erreur.
 - **Non couvert localement :** tour complet avec identifiants fournisseur réels, clic sur le menu contextuel `…` d'une session dans la barre latérale, binaire Desktop `0.2.2+` et hôtes macOS/Linux réels. Voir [docs/development-plan.md](docs/development-plan.md).
 
 ## Documentation

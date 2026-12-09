@@ -365,8 +365,16 @@ export function apply(ctx: Context, config: BridgeConfig): void {
 
   async function continueAgent(id: string, selection: Selection, mode: SelectionSettings['approvalMode'], signal: AbortSignal, taskId?: string) {
     validateSessionId(id)
+    const settle = async (agent: any) => {
+      if (!busySessions(taskId).has(id) && agent.status === 'running') {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try { await Promise.race([agent.whenIdle(), new Promise(resolve => { timer = setTimeout(resolve, 30) })]) }
+        finally { clearTimeout(timer) }
+      }
+    }
     const known = owned.get(id)
     if (known) {
+      await settle(known.agent)
       if (known.agent.status === 'running' || busySessions(taskId).has(id)) throw new Error('SESSION_BUSY: Harness 中的会话仍在运行')
       remember(id, known)
       known.agent.model.select(agentOptions(selection))
@@ -377,6 +385,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     if (!(await ledger.get(id))) throw new Error('SESSION_NOT_MANAGED: 只能恢复或接管本插件创建的会话')
     const live = c.agents.get(SessionId(id))
     if (live) {
+      await settle(live)
       if (live.status === 'running' || busySessions(taskId).has(id)) throw new Error('SESSION_BUSY: Harness 中的会话仍在运行')
       if (live.session?.header?.origin === 'subagent') throw new Error('SUBAGENT_NOT_CONTINUABLE: 子智能体会话不能通过此工具继续')
       const cat = await catalog()
@@ -564,14 +573,43 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       }, MONITOR_INTERVAL_MS)
       let detached = false
       const detachedDone = new Promise<void>(resolve => { runtime.detach = () => { detached = true; resolve() } })
-      await Promise.race([agent.whenIdle(), detachedDone])
+      let consumed: ReturnType<typeof foldConsumedWork>
+      let reason: any
+      while (true) {
+        await Promise.race([agent.whenIdle(), detachedDone])
+        if (detached) { record.status = 'interrupted'; record.error = 'Plugin observer unloaded; live work remains with its owner'; return }
+        sample(record, agent, state)
+        record.result = summarize(agent.session.deriveMessages().slice(record.baseline ?? 0))
+        consumed = foldConsumedWork(agent.session.snapshotEvents(record.eventBaseline ?? 0))
+        reason = consumed.end?.data.reason
+        const eligible = () => !signal.aborted && !unloading && !detached && record.status !== 'cancelled'
+          && configVersion(snapshot()) === record.configVersion && (agent.status === undefined || agent.status === 'idle')
+        if (prompt === undefined || record.transportRetries || consumed.droppedUnrun || reason?.kind !== 'error' || reason.error.code !== 'TRANSPORT' || !eligible()) break
+        let backoff: ReturnType<typeof setTimeout> | undefined
+        let onAbort = () => {}
+        try {
+          await Promise.race([detachedDone, new Promise<void>(resolve => {
+            onAbort = resolve
+            signal.addEventListener('abort', onAbort, { once: true })
+            backoff = setTimeout(resolve, 500)
+            if (signal.aborted) resolve()
+          })])
+        } finally { clearTimeout(backoff); signal.removeEventListener('abort', onAbort) }
+        if (!eligible()) break
+        record.eventBaseline = Number(agent.session.seq)
+        record.transportRetries = 1
+        await durable(record)
+        if (!eligible()) break
+        const hasProgress = !!record.result.finalText || record.result.toolCalls.length > 0
+        const retryPrompt = hasProgress
+          ? '请继续完成刚才的任务。请考虑已经完成的工具操作，避免重复执行。'
+          : prompt
+        dispatching.set(record.sessionId!, record)
+        agent.followup(createUserMessage({ content: [{ type: 'text', text: retryPrompt }], source: { kind: 'user' } } as any))
+        owned.get(record.sessionId!)?.selection.activate()
+      }
       runtime.detach = undefined
       if (detached) { record.status = 'interrupted'; record.error = 'Plugin observer unloaded; live work remains with its owner'; return }
-      sample(record, agent, state)
-      record.result = summarize(agent.session.deriveMessages().slice(record.baseline ?? 0))
-      const events = agent.session.snapshotEvents(record.eventBaseline ?? 0)
-      const consumed = foldConsumedWork(events)
-      const reason = consumed.end?.data.reason
       record.termination = consumed.droppedUnrun
         ? { kind: 'dropped-unrun', droppedUnrun: true, ...(reason ? { consumedEnd: reason } : {}) }
         : reason ?? { kind: 'missing-turn-end' }
@@ -704,12 +742,20 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     return `运行中 ${minutes} 分钟 · ${record.progress.steps} 步 · 工具调用 ${record.progress.toolCalls} 次${last}`
   }
 
-  function taskView(record: StoredTask) {
+  const compactResultOf = (result: NonNullable<StoredTask['result']>) => {
+    const { toolCalls, ...summary } = result
+    return { ...summary, recentTools: toolCalls.slice(-5).map(call => call.name) }
+  }
+
+  function taskView(record: StoredTask, verbose = true) {
     const idleSec = Math.round((Date.now() - record.progress.lastActivityAt) / 1000)
     const settling = record.status === 'cancelled' && runtimes.has(record.id)
+    const { task, result, ...rest } = record
+    const compactResult = result && compactResultOf(result)
     return {
       taskId: record.id,
-      ...record,
+      ...rest,
+      ...(verbose ? { task, ...(result ? { result } : {}) } : { taskPreview: task.slice(0, 120), ...(compactResult ? { result: compactResult } : {}) }),
       ...(settling ? { settling: true } : {}),
       ...(ACTIVE.includes(record.status) ? { summary: describeProgress(record), idleSec } : {}),
     }
@@ -721,19 +767,26 @@ export function apply(ctx: Context, config: BridgeConfig): void {
    * Claude Code's idle timer keeps the call alive.
    */
   async function waitFor(record: StoredTask, extra: any, timeoutSec?: number): Promise<void> {
-    const runtime = runtimes.get(record.id)
-    if (!runtime) return
+    await waitForAny([record], extra, timeoutSec)
+  }
+
+  async function waitForAny(records: StoredTask[], extra: any, timeoutSec?: number): Promise<void> {
+    if (records.some(record => !ACTIVE.includes(record.status))) return
+    const waits: Promise<unknown>[] = records.flatMap(record => {
+      const runtime = runtimes.get(record.id)
+      return runtime ? [runtime.done] : []
+    })
+    if (!waits.length) return
     const token = extra?._meta?.progressToken
     let count = 0
     const tick = setInterval(() => {
       if (token === undefined) return
       void Promise.resolve(extra.sendNotification({
         method: 'notifications/progress',
-        params: { progressToken: token, progress: ++count, message: describeProgress(record) },
+        params: { progressToken: token, progress: ++count, message: records.filter(record => ACTIVE.includes(record.status)).map(describeProgress).join(' | ') },
       })).catch(() => undefined)
     }, PROGRESS_INTERVAL_MS)
     let timer: ReturnType<typeof setTimeout> | undefined
-    const waits: Promise<unknown>[] = [runtime.done]
     if (timeoutSec && timeoutSec > 0) waits.push(new Promise(done => { timer = setTimeout(done, timeoutSec * 1000) }))
     const signal: AbortSignal | undefined = extra?.signal
     let detachAbort = () => {}
@@ -756,6 +809,29 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     const record = taskStore.records.get(taskId)
     if (!record) throw new Error(`任务 ${taskId} 不存在或已过期（记录保留 7 天）`)
     return record
+  }
+
+  async function getSessionResult(sessionId: string, verbose = false) {
+    validateSessionId(sessionId)
+    const records = [...taskStore.records.values()].filter(record => record.sessionId === sessionId)
+      .sort((a, b) => b.createdAt - a.createdAt)
+    const terminal = records.find(record => !ACTIVE.includes(record.status) && record.result)
+    if (terminal) return taskView(terminal, verbose)
+    const active = records.find(record => ACTIVE.includes(record.status))
+    const live = c.agents.get(SessionId(sessionId))
+    const latest = active ?? records[0]
+    if (live) {
+      const messages = live.session.deriveMessages()
+      const start = active ? (active.baseline ?? messages.length) : messages.findLastIndex((message: any) => message.role === 'user') + 1
+      const result = summarize(messages.slice(start))
+      const hasResult = !!result.finalText || result.toolCalls.length > 0
+      const shown = hasResult ? (verbose ? result : compactResultOf(result)) : null
+      return latest ? { ...taskView(latest, verbose), result: shown } : { sessionId, status: live.status ?? 'idle', result: shown }
+    }
+    if (latest) return { ...taskView(latest, verbose), result: null }
+    const disk = await c.sessionPersistence.stat(SessionId(sessionId))
+    if (disk?.header?.id === sessionId) return { sessionId, status: 'disk-only', result: null }
+    throw new Error('SESSION_NOT_FOUND: 无法验证真实会话')
   }
 
   ctx.effect(() => () => {
@@ -1213,24 +1289,41 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       '让 Harness 智能体执行任务，并一直等到它完成后返回结果（不会因为耗时长而被取消）。'
       + '调用会阻塞：Claude Code 超过 2 分钟会自动转为后台任务并在完成时通知你，不需要也不应该轮询。'
       + '期间每 30 秒发送进度（含是否在等待用户在 Harness 中审批）。若调用被中断，用返回或 list_tasks 中的 taskId 调 wait_task 继续等待。',
-      taskShape,
+      { ...taskShape, verbose: z.boolean().optional() },
       (args, extra) => guarded(async () => {
         const record = await launch(args)
         await waitFor(record, extra)
-        return taskView(record)
+        return taskView(record, args.verbose ?? true)
       }))
     server.tool('start_task', '在后台启动 Harness 任务并立即返回 taskId。之后用 wait_task 等待结果（一次阻塞调用，不要用 get_task 反复轮询）', taskShape,
       args => guarded(async () => taskView(await launch(args))))
-    server.tool('wait_task', '阻塞等待任务完成并返回结果；不会取消任务。timeoutSec 省略则一直等到完成', {
+    server.tool('wait_task', '阻塞等待任务完成并返回结果。建议单次等待不超过 300 秒；超时不会取消任务，可用同一 taskId 再次 wait_task。timeoutSec 省略则一直等待', {
       taskId: z.string(),
-      timeoutSec: z.number().optional().describe('最多等待秒数；到时返回当前进度，任务继续在 Harness 中运行'),
-    }, ({ taskId, timeoutSec }, extra) => guarded(async () => {
+      timeoutSec: z.number().optional().describe('建议单次不超过 300 秒；超时不取消任务，可用同一 taskId 再次 wait_task'),
+      verbose: z.boolean().optional(),
+    }, ({ taskId, timeoutSec, verbose }, extra) => guarded(async () => {
       const record = findTask(taskId)
       await waitFor(record, extra, timeoutSec)
-      return taskView(record)
+      return { ...taskView(record, verbose ?? true), ...(ACTIVE.includes(record.status) ? { nextAction: 'wait_task' } : {}) }
     }))
-    server.tool('get_task', '立即返回任务当前状态与进度（不等待）', { taskId: z.string() },
-      ({ taskId }) => guarded(async () => taskView(findTask(taskId))))
+    server.tool('get_task', '立即返回任务当前状态与进度（不等待）', { taskId: z.string(), verbose: z.boolean().optional() },
+      ({ taskId, verbose }) => guarded(async () => taskView(findTask(taskId), verbose ?? true)))
+    server.tool('wait_any', '等待任一任务结束；超时或断开不会取消后台任务', {
+      taskIds: z.array(z.string()).min(1), timeoutSec: z.number().optional(), verbose: z.boolean().optional(),
+    }, ({ taskIds, timeoutSec, verbose }, extra) => guarded(async () => {
+      const records = [...new Set(taskIds)].map(findTask)
+      await waitForAny(records, extra, timeoutSec)
+      const completed = records.filter(record => !ACTIVE.includes(record.status))
+      const pending = records.filter(record => ACTIVE.includes(record.status)).map(record => ({
+        taskId: record.id, status: record.status, sessionId: record.sessionId, workspace: record.workspace,
+        summary: describeProgress(record), idleSec: Math.round((Date.now() - record.progress.lastActivityAt) / 1000),
+        ...(record.status === 'cancelled' && runtimes.has(record.id) ? { settling: true } : {}),
+      }))
+      return { timedOut: completed.length === 0, completed: completed.map(record => taskView(record, verbose ?? false)), pending,
+        ...(completed.length === 0 ? { nextAction: 'wait_any' } : {}) }
+    }))
+    server.tool('get_session_result', '只读查询会话最近的任务结果或当前状态', { sessionId: z.string(), verbose: z.boolean().optional() },
+      ({ sessionId, verbose }) => guarded(() => getSessionResult(sessionId, verbose ?? false)))
     server.tool('list_tasks', '列出最近的 MCP 任务（用于连接中断后找回 taskId；支持按状态筛选，如 interrupted）', {
       activeOnly: z.boolean().optional().describe('只列出还在排队、运行或等待审批的任务'),
       status: z.array(z.enum(['queued', 'running', 'waiting_approval', 'done', 'failed', 'cancelled', 'interrupted'])).optional().describe('按任务状态筛选（可多选，例如 ["interrupted", "failed"]）'),

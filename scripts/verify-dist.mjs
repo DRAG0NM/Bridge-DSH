@@ -2,6 +2,7 @@
 // Run after `npm run build`; exits non-zero on any mismatch.
 import { readFile, stat } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -57,6 +58,29 @@ check(/return module\.exports; \} \}\);/.test(client), 'client bundle closes the
 for (const file of ['bin/stdio.mjs', 'bin/pipe-tls.mjs']) {
   const result = spawnSync(process.execPath, ['--check', `${dist}${file}`], { encoding: 'utf8' })
   check(result.status === 0, `node --check ${file}`, (result.stderr || result.stdout).trim().split('\n')[0])
+}
+
+const serverSrc = await text(`${root}src/index.ts`)
+const registeredTools = [...serverSrc.matchAll(/server\.tool\(\s*'([^']+)'/g)].map(m => m[1])
+check(registeredTools.length > 0, 'source registers MCP tools', `${registeredTools.length}`)
+
+const readmeLocales = ['README.md', 'README.zh-CN.md', 'README.zh-TW.md', 'README.ja.md', 'README.fr.md', 'README.de.md']
+for (const docName of readmeLocales) {
+  const docPath = `${root}${docName}`
+  const raw = await text(docPath)
+  const prose = raw.replace(/```[\s\S]*?```/g, '')
+  check(!/\{\{[^{}\s]+\}\}|\b(?:TODO|TBD|FIXME)\b/.test(prose), `${docName} has no placeholders`)
+  check(!raw.includes('dsh-mcp-bridge-web'), `${docName} has no stale package name`)
+  check(raw.includes(`MCP%20tools-${registeredTools.length}`), `${docName} badge matches ${registeredTools.length} MCP tools`)
+  const missingTools = registeredTools.filter(name => !raw.includes(name))
+  check(missingTools.length === 0, `${docName} lists all registered tools`, missingTools.join(', '))
+  const brokenLinks = []
+  for (const m of raw.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)|\[[^\]]+\]\(([^)#\s]+)(?:#[^)]*)?\)|\b(?:src|href)=["']([^"'#]+)(?:#[^"']*)?["']/g)) {
+    const target = m[1] ?? m[2] ?? m[3]
+    if (!target || /^(https?:|mailto:|data:|#)/.test(target)) continue
+    if (!(await exists(resolve(dirname(docPath), decodeURIComponent(target))))) brokenLinks.push(target)
+  }
+  check(brokenLinks.length === 0, `${docName} relative links resolve`, brokenLinks.join(', '))
 }
 
 if (failures.length > 0) {

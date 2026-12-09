@@ -237,7 +237,7 @@ const exists = path => stat(path).then(() => true, () => false)
 
 const listed = (await client.listTools()).tools
 const tools = listed.map(t => t.name).sort()
-check('tools listed', tools.length === 14 && tools.includes('wait_task') && tools.includes('list_tasks') && tools.includes('release_session') && tools.includes('bridge_doctor'), tools)
+check('tools listed', tools.length === 16 && tools.includes('wait_any') && tools.includes('get_session_result') && tools.includes('wait_task') && tools.includes('list_tasks') && tools.includes('release_session') && tools.includes('bridge_doctor'), tools)
 const runParams = Object.keys(listed.find(t => t.name === 'run_task').inputSchema.properties)
 check('run_task has no cwd parameter', !runParams.includes('cwd'), runParams)
 
