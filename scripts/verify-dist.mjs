@@ -60,6 +60,8 @@ check(banner?.[1] === source.name, 'client module id matches package name', `${b
 check(/return module\.exports; \} \}\);/.test(client), 'client bundle closes the module-loader factory')
 
 for (const file of ['bin/stdio.mjs', 'bin/pipe-tls.mjs']) {
+  const binContent = await text(`${dist}${file}`)
+  check(!binContent.includes('\r'), `${file} uses LF line endings`)
   const result = spawnSync(process.execPath, ['--check', `${dist}${file}`], { encoding: 'utf8' })
   check(result.status === 0, `node --check ${file}`, (result.stderr || result.stdout).trim().split('\n')[0])
 }

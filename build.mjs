@@ -3,7 +3,7 @@
 // Identity and compatibility fields come from the source package.json: one
 // source of truth for the bundle manifest.
 import { build } from 'esbuild'
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
@@ -115,7 +115,12 @@ await writeFile(`${out}package.json`, JSON.stringify({
 }, null, 2) + '\n')
 
 await cp(`${root}cordis.patch.yml`, `${out}cordis.patch.yml`)
-await cp(`${root}bin`, `${out}bin`, { recursive: true })
+await mkdir(`${out}bin`, { recursive: true })
+for (const entry of await readdir(`${root}bin`)) {
+  // pnpm publish rejects CRLF shebangs on Unix bin targets (ERR_PNPM_BIN_CRLF).
+  const normalized = (await readFile(`${root}bin/${entry}`, 'utf8')).replace(/\r\n/g, '\n')
+  await writeFile(`${out}bin/${entry}`, normalized, 'utf8')
+}
 await cp(`${root}LICENSE`, `${out}LICENSE`)
 await cp(`${root}THIRD_PARTY_NOTICES.md`, `${out}THIRD_PARTY_NOTICES.md`)
 const npmReadme = (await readFile(`${root}README.md`, 'utf8'))
