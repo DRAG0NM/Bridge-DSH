@@ -14,31 +14,75 @@
   <img alt="License" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
-Bridge-DSH exposes DeepSeek Harness agents to Claude Code, Codex, and other MCP clients over a local TLS-pinned pipe, paired with an in-app bottom-right toolbar where you lock the provider, model, workspace, and new-session permissions.
+Delegating coding work from Claude Code or Codex into an external agent runtime breaks down fast when clients silently swap models mid-run, background tasks stall on invisible approvals or drop on a transport blip, and a host reload turns active sessions into `CONFIG_CONFLICT`.
 
-Built for DeepSeek Harness **0.2.2+** (`engines.dsh >=0.2.2-rc.1 <0.2.3`), it ships as one bundle for both the `web` and `desktop` profiles.
+**Bridge-DSH** places a native bottom-right control panel (`Settings`, `Tasks`, `Doctor`) directly inside DeepSeek Harness behind a mutually pinned local TLS 1.3 pipe (`tls-pinned-v3`). You lock routing, workspace defaults, and new-session permissions in one place, inspect live tasks or cancel and release handles right in the browser, and continue idle `[MCP]` sessions across restarts—delivered from a single `dist-package/` bundle for both `web` and `desktop` profiles (`0.2.2+`).
 
-> Third-party project, not affiliated with DeepSeek, Anthropic, or OpenAI. Harness APIs and MCP clients still change between releases; check the compatibility notes before upgrading.
+## Core highlights
 
-> **Archive-only maintenance:** permanent deletion stays disabled across all plugin entry points. `autoCleanupDays` only archives idle MCP-created sessions using Harness's non-stopping option, keeps all session files, and leaves old pending-delete records untouched. See [maintenance boundaries](docs/troubleshooting.md#cleanup-limitation-and-pending-deletions).
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>Bottom-right control gate</strong><br>
+      Lock one model and reasoning effort, or pin a provider with optional per-call overrides. New-session presets (<code>read-only</code>, <code>workspace-write</code>, <code>danger-full-access</code>, or default) apply only to newly created <code>[MCP]</code> sessions.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Mutually pinned TLS 1.3 pipe</strong><br>
+      <code>bin/stdio.mjs</code> connects over a Windows named pipe or Unix domain socket with role-derived keys from <code>$DSH_HOME/harness-mcp-token.txt</code> (<code>tls-pinned-v3</code>). Optional HTTP stays off by default.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Restart adoption &amp; retry</strong><br>
+      Idle <code>[MCP]</code> sessions reloaded after a restart resume cleanly whenever route and approval policy match. Single transient <code>TRANSPORT</code> failures retry once automatically, and <code>tasks.json</code> persists for 7 days.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>Lean scheduling &amp; <code>wait_any</code></strong><br>
+      Fan out concurrent runs with <code>start_task</code>, catch whichever finishes first via <code>wait_any</code>, inspect <code>get_session_result</code>, and trim payloads with compact <code>verbose: false</code> views.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Live Tasks, Doctor &amp; archive safety</strong><br>
+      Track active, approval-waiting, and interrupted tasks in real time, cancel runs or release idle handles in the UI, and run redacted <code>Doctor</code> checks. Non-destructive archive protection keeps all session files intact.
+    </td>
+    <td width="33%" valign="top">
+      <strong>One bundle, both profiles</strong><br>
+      Built for DeepSeek Harness <code>&gt;=0.2.2-rc.1 &lt;0.2.3</code>. The same compiled <code>dist-package/</code> installs directly into both <code>--profile web</code> and <code>--profile desktop</code>.
+    </td>
+  </tr>
+</table>
 
-## At a glance
+## Inside Harness: toolbar &amp; architecture
 
-<p align="center">
-  <img src="docs/images/toolbar.png" alt="Bridge-DSH bottom-right control toolbar inside DeepSeek Harness Web" width="100%">
-</p>
-<p align="center"><sub>Bottom-right control panel in DeepSeek Harness Web 0.2.2-rc.5: status badge, locked constraints, mode switch, workspace/permission selectors, and archive controls.</sub></p>
-
-## Why keep a control panel inside Harness?
-
-- **Bound the model and provider in one place.** Lock a single model/reasoning effort, or lock a provider with optional per-call overrides. Callers cannot silently switch away from what you set in the UI.
-- **Keep permissions explicit.** New-session presets (`read-only`, `workspace-write`, `danger-full-access`, or Harness default) only apply to newly created `[MCP]` sessions. Existing or resumed conversations keep their own permissions, and approvals stay one-shot.
-- **Resume across restarts without losing context.** Idle `[MCP]` sessions reloaded by Harness after a restart or touched in the Web UI can still be continued when their route and approval policy match, instead of failing immediately with `CONFIG_CONFLICT`.
-- **Inspect and recover long work.** Tasks persist locally (`tasks.json`) for 7 days, report progress notifications every 30s, expose `bridge_doctor` for read-only diagnostics, and let you release idle bridge-owned handles with `release_session`.
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-settings.png" alt="Bridge-DSH Settings view in DeepSeek Harness Web" width="100%">
+      <br>
+      <b>Settings</b> — Lock model or provider overrides, default workspace, new-session permissions, and reversible archive controls above the bottom <code>MCP</code> pill.
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-tasks.png" alt="Bridge-DSH Tasks view in DeepSeek Harness Web" width="100%">
+      <br>
+      <b>Tasks</b> — Live counts for active, approval-waiting, interrupted, and releasable sessions, with one-click cancel and idle handle release.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-doctor.png" alt="Bridge-DSH Doctor view in DeepSeek Harness Web" width="100%">
+      <br>
+      <b>Doctor</b> — Redacted health snapshot across bridge toggle, local pipe and token, storage root, model catalog, and retained queue state.
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/architecture.svg" alt="Bridge-DSH TLS-pinned pipe, control gate, and restart adoption architecture" width="100%">
+      <br>
+      <b>Architecture &amp; adoption</b> — Mutually pinned <code>tls-pinned-v3</code> relay into the 3-tab control gate, with cross-restart session adoption and archive-only protection.
+    </td>
+  </tr>
+</table>
 
 ## Quick start
 
-Requirements: Node.js **22.19+**, npm, Git, and DeepSeek Harness **0.2.2-rc.1 .. 0.2.2-rc.5**.
+Requirements: Node.js **22.19+**, npm, Git, and DeepSeek Harness **0.2.2+** (`>=0.2.2-rc.1 <0.2.3`).
 
 ```sh
 git clone https://github.com/DRAG0NM/Bridge-DSH.git
@@ -47,7 +91,7 @@ npm ci
 npm run build
 ```
 
-Install `dist-package/` into the Harness profile you use (`web` or `desktop`):
+Install `dist-package/` into the Harness profile you run (`web` or `desktop`):
 
 ```sh
 # Web profile
@@ -67,32 +111,25 @@ claude mcp add --transport stdio --scope user dsh-harness -- node "/absolute/pat
 codex mcp add dsh-harness -- node "/absolute/path/to/Bridge-DSH/dist-package/bin/stdio.mjs"
 ```
 
-Open the bottom-right **MCP** pill in Harness, verify it is turned on, pick a default workspace, and check `harness_status`, `bridge_doctor`, and `list_models` from your client before running a task.
+Open the bottom-right **MCP** pill in Harness, confirm the bridge switch is on, pick a default workspace, and verify connectivity with `harness_status`, `bridge_doctor`, and `list_models`.
 
-## Exposed MCP tools (16)
+## MCP tool surface (16)
 
-| Group | Tools | What they do |
+| Group | Tools | Purpose |
 |---|---|---|
-| Diagnostics & discovery | `harness_status`, `bridge_doctor`, `list_models`, `list_workspaces` | Inspect bridge config, run read-only storage/pipe/catalog health checks, list allowed models and workspaces |
-| Task execution | `run_task`, `start_task`, `wait_task`, `get_task`, `wait_any`, `list_tasks`, `cancel_task` | Run sync or background tasks, wait with progress updates, wait for whichever task finishes first, filter tasks by `status`, observe `settling` / truncation metadata, cancel work |
-| Session lifecycle | `list_sessions`, `release_session`, `get_session_result`, `manage_sessions`, `delete_session` | Inspect `owned` / `liveStatus` flags, unload idle bridge-owned handles, read a session's latest result, batch archive/unarchive (permanent deletion always refuses) |
+| Diagnostics &amp; discovery (4) | `harness_status`, `bridge_doctor`, `list_models`, `list_workspaces` | Inspect toolbar locks and bridge config, run redacted pipe/storage/catalog health checks, list allowed models and workspaces |
+| Task execution (7) | `run_task`, `start_task`, `wait_task`, `get_task`, `wait_any`, `list_tasks`, `cancel_task` | Run sync or background tasks, wait with 30s progress updates, catch the first finished task across multiple IDs, filter by `status`, observe `settling` / truncation metadata, cancel active work |
+| Session lifecycle (5) | `list_sessions`, `release_session`, `get_session_result`, `manage_sessions`, `delete_session` | Inspect `owned` / `liveStatus` flags, unload idle bridge-owned handles, read the latest session result, batch archive or unarchive (`delete_session` previews and protects files by refusing permanent deletion) |
 
-- A single `wait_task` call should use a `timeoutSec` of at most 300 seconds. A timeout never cancels the task, so wait again with the same `taskId`.
-- `verbose: false` returns a compact view (`taskPreview` plus `result.recentTools`) instead of the full `task` and `result.toolCalls`. `run_task`, `wait_task`, and `get_task` default to the full view; `wait_any` and `get_session_result` default to the compact view.
-- One failed request with `TRANSPORT` is retried once after a short backoff. Two consecutive `TRANSPORT` failures end the task as `failed`.
-- Changing non-toolbar host settings (such as `maxConcurrentTasks`, default `2`) reloads the plugin and cancels tasks the plugin holds; attached work owned by another component detaches as `interrupted`. Change them while no task is active.
+<details>
+<summary><b>Tool reference &amp; runtime behavior</b></summary>
 
-## How connections and permissions work
+- **Diagnostics &amp; discovery:** `harness_status` returns switch state, model/provider mode, approval/permission settings, archive config, and startup/storage errors. `bridge_doctor` runs read-only checks on storage root, pipe/endpoint/token, sessions, models, services, and pending-delete records without printing secrets. `list_models` lists permitted providers/models under the active lock; `list_workspaces` lists Harness workspaces and marks the default.
+- **Task execution &amp; compact views:** `run_task` blocks until completion and `start_task` returns immediately. `wait_task` accepts `timeoutSec` (recommended max `300`; a timeout never cancels the task and returns `nextAction: "wait_task"` while active). `wait_any` returns as soon as one of `taskIds[]` finishes while others keep running. `get_task` reads current state non-blockingly, `list_tasks` filters by `activeOnly` / `status[]` / `limit` and exposes `settling`, and `cancel_task` requests cancellation. Passing `verbose: false` returns `taskPreview` + `result.recentTools` instead of full `task` + `result.toolCalls` (`run_task`, `wait_task`, `get_task` default to `true`; `wait_any` and `get_session_result` default to `false`).
+- **Session lifecycle:** `list_sessions` reports `owned`, `live`, and `liveStatus` flags per workspace. `release_session` disposes an idle bridge-owned handle and leaves session files intact. `get_session_result` returns the latest task summary, live state, or `disk-only` status. `manage_sessions` previews and executes reversible archive/unarchive actions; `delete_session` keeps session files protected and always refuses permanent deletion (`PERMANENT_DELETE_UNSUPPORTED`).
+- **Transport &amp; approval layers:** A single `TRANSPORT` failure retries once automatically after a short backoff (`transportRetries: 1`); two consecutive failures mark the task `failed`. Client-side MCP tool approval and Harness execution approval stay separate layers—allowing `run_task` never bypasses Harness sandbox or approval gates. Changing non-toolbar host settings (such as `maxConcurrentTasks`, default `2`) reloads the plugin and cancels held tasks while detaching unowned work as `interrupted`.
 
-1. Your MCP client launches `dist-package/bin/stdio.mjs` over stdio.
-2. The relay authenticates to the host plugin over a local Windows named pipe or Unix domain socket using mutually pinned TLS 1.3 keys derived from `$DSH_HOME/harness-mcp-token.txt` (`tls-pinned-v3`; optional HTTP stays off by default).
-3. Client-side MCP tool approval and Harness execution approval are separate layers: allowing a client to call `run_task` does not bypass Harness tool/sandbox approvals inside the delegated session.
-
-## Verification status
-
-- **Offline gate (`npm run check`):** passes on `0.2.2-rc.1` (`tsc -p .`, `build.mjs`, `smoke`, `units`, `regression`, `pipe-security`, `recheck`, `maintenance`, and `scripts/verify-dist.mjs`). CI runs this on both `ubuntu-latest` and `windows-latest` (Node 22).
-- **Isolated `0.2.2-rc.5` Web host:** verified `dsh plugin --profile web add`, server startup, TLS-pinned stdio relay, 16 MCP tools, `harness_status` / `bridge_doctor` / `list_models` / `list_workspaces`, Web client loading, and real-browser `shell.overlay` toolbar rendering and toggles with no UI errors.
-- **Not run locally:** a full model/tool round with live provider credentials, clicking the sidebar session `...` menu entry, a `0.2.2+` Desktop binary, and macOS/Linux real hosts. Details live in [docs/development-plan.md](docs/development-plan.md).
+</details>
 
 ## Documentation
 

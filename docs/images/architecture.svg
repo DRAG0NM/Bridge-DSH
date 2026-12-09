@@ -1,0 +1,93 @@
+<svg width="420" height="530" viewBox="0 0 420 530" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Bridge-DSH TLS-pinned pipe, control gate, and restart session adoption flow">
+  <defs>
+    <linearGradient id="arch-bg" x1="0" y1="0" x2="420" y2="530" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#11151E"/>
+      <stop offset="100%" stop-color="#171E2C"/>
+    </linearGradient>
+    <pattern id="arch-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#FFFFFF" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="420" height="530" rx="14" fill="url(#arch-bg)"/>
+  <rect width="420" height="530" rx="14" fill="url(#arch-grid)"/>
+  <rect x="0.5" y="0.5" width="419" height="529" rx="13.5" stroke="#FFFFFF" stroke-opacity="0.12"/>
+
+  <!-- Header -->
+  <text x="24" y="34" fill="#94A3B8" font-size="11" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">ARCHITECTURE // TLS-PINNED GATE &amp; ADOPTION</text>
+
+  <!-- Layer 1: MCP Client -->
+  <g transform="translate(24, 52)">
+    <rect width="372" height="72" rx="12" fill="#1C2230" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <circle cx="20" cy="25" r="5" fill="#6B85FF"/>
+    <text x="34" y="29" fill="#F8FAFC" font-size="14" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif">MCP Clients</text>
+    <rect x="252" y="13" width="102" height="22" rx="11" fill="#4D6BFE" fill-opacity="0.18"/>
+    <text x="303" y="28" text-anchor="middle" fill="#93A8FF" font-size="10.5" font-weight="600" font-family="ui-monospace, monospace">stdio JSON-RPC</text>
+    <text x="20" y="54" fill="#94A3B8" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">Claude Code · Codex · run_task / wait_any</text>
+  </g>
+
+  <!-- Connector 1: TLS-pinned pipe -->
+  <line x1="210" y1="124" x2="210" y2="176" stroke="#6B85FF" stroke-width="2" stroke-dasharray="4 3"/>
+  <polygon points="205,172 215,172 210,180" fill="#6B85FF"/>
+  <rect x="54" y="136" width="312" height="26" rx="13" fill="#121620" stroke="#6B85FF" stroke-opacity="0.55"/>
+  <circle cx="71" cy="149" r="3.5" fill="#22C55E"/>
+  <text x="83" y="153" fill="#CBD5E1" font-size="11" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">tls-pinned-v3 · Pipe / UDS (bin/stdio.mjs)</text>
+
+  <!-- Layer 2: Bridge-DSH Gate -->
+  <g transform="translate(24, 182)">
+    <rect width="372" height="146" rx="14" fill="#4D6BFE" fill-opacity="0.12" stroke="#6B85FF" stroke-width="1.5"/>
+    <text x="20" y="28" fill="#93A8FF" font-size="15" font-weight="700" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif">Bridge-DSH Control Gate</text>
+    <rect x="266" y="13" width="88" height="22" rx="11" fill="#22C55E" fill-opacity="0.18"/>
+    <text x="310" y="28" text-anchor="middle" fill="#4ADE80" font-size="10.5" font-weight="600" font-family="ui-monospace, monospace">16 MCP Tools</text>
+
+    <!-- 3 Toolbar Tabs Inside Gate -->
+    <rect x="16" y="44" width="108" height="58" rx="9" fill="#151923" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="70" y="64" text-anchor="middle" fill="#F1F5F9" font-size="12" font-weight="600" font-family="-apple-system, Segoe UI, sans-serif">Settings</text>
+    <text x="70" y="81" text-anchor="middle" fill="#94A3B8" font-size="10" font-family="ui-monospace, monospace">Model · Workspace</text>
+    <text x="70" y="94" text-anchor="middle" fill="#94A3B8" font-size="10" font-family="ui-monospace, monospace">New-Session Perm</text>
+
+    <rect x="132" y="44" width="108" height="58" rx="9" fill="#151923" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="186" y="64" text-anchor="middle" fill="#F1F5F9" font-size="12" font-weight="600" font-family="-apple-system, Segoe UI, sans-serif">Tasks</text>
+    <text x="186" y="81" text-anchor="middle" fill="#94A3B8" font-size="10" font-family="ui-monospace, monospace">Live / Approval</text>
+    <text x="186" y="94" text-anchor="middle" fill="#94A3B8" font-size="10" font-family="ui-monospace, monospace">Cancel · Release</text>
+
+    <rect x="248" y="44" width="108" height="58" rx="9" fill="#151923" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="302" y="64" text-anchor="middle" fill="#F1F5F9" font-size="12" font-weight="600" font-family="-apple-system, Segoe UI, sans-serif">Doctor</text>
+    <text x="302" y="81" text-anchor="middle" fill="#94A3B8" font-size="10" font-family="ui-monospace, monospace">Pipe · Storage</text>
+    <text x="302" y="94" text-anchor="middle" fill="#94A3B8" font-size="10" font-family="ui-monospace, monospace">Redacted Check</text>
+
+    <text x="186" y="128" text-anchor="middle" fill="#CBD5E1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">maxConcurrent=2 · 1x TRANSPORT retry · fail-closed</text>
+  </g>
+
+  <!-- Connector 2: Split arrows -->
+  <line x1="120" y1="328" x2="120" y2="360" stroke="#22C55E" stroke-width="2"/>
+  <polygon points="115,356 125,356 120,364" fill="#22C55E"/>
+
+  <line x1="300" y1="328" x2="300" y2="360" stroke="#F59E0B" stroke-width="2" stroke-dasharray="4 3"/>
+  <polygon points="295,356 305,356 300,364" fill="#F59E0B"/>
+
+  <!-- Layer 3 Left: Harness Agents & Restart Adoption -->
+  <g transform="translate(24, 366)">
+    <rect width="180" height="114" rx="12" fill="#1C2230" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <circle cx="18" cy="23" r="4.5" fill="#22C55E"/>
+    <text x="30" y="27" fill="#F8FAFC" font-size="13" font-weight="700" font-family="-apple-system, Segoe UI, sans-serif">Harness Agents</text>
+    <text x="16" y="48" fill="#94A3B8" font-size="10.5" font-family="ui-monospace, monospace">Web &amp; Desktop 0.2.2+</text>
+    <rect x="14" y="58" width="152" height="44" rx="7" fill="#121620" stroke="#22C55E" stroke-opacity="0.35"/>
+    <text x="22" y="75" fill="#4ADE80" font-size="10.5" font-weight="600" font-family="ui-monospace, monospace">Restart Adoption</text>
+    <text x="22" y="92" fill="#CBD5E1" font-size="10" font-family="ui-monospace, monospace">owned · ledger · disk</text>
+  </g>
+
+  <!-- Layer 3 Right: Local State & Archive Guard -->
+  <g transform="translate(216, 366)">
+    <rect width="180" height="114" rx="12" fill="#1C2230" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <circle cx="18" cy="23" r="4.5" fill="#F59E0B"/>
+    <text x="30" y="27" fill="#F8FAFC" font-size="13" font-weight="700" font-family="-apple-system, Segoe UI, sans-serif">Local State</text>
+    <text x="16" y="48" fill="#94A3B8" font-size="10.5" font-family="ui-monospace, monospace">tasks.json (7d) · ledger</text>
+    <rect x="14" y="58" width="152" height="44" rx="7" fill="#121620" stroke="#F59E0B" stroke-opacity="0.35"/>
+    <text x="22" y="75" fill="#FBBF24" font-size="10.5" font-weight="600" font-family="ui-monospace, monospace">Archive-Only Guard</text>
+    <text x="22" y="92" fill="#CBD5E1" font-size="10" font-family="ui-monospace, monospace">No delete · files kept</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="210" y="508" text-anchor="middle" fill="#64748B" font-size="10.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">harness-mcp-token.txt (0600) · optional HTTP off by default</text>
+</svg>

@@ -14,31 +14,75 @@
   <img alt="Lizenz" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
-Bridge-DSH verbindet DeepSeek-Harness-Agenten über eine lokale, TLS-gepinnte Pipe mit Claude Code, Codex und anderen MCP-Clients. Eine schwebende Steuerung unten rechts in Harness legt Provider, Modell, Standard-Workspace und Berechtigungen für neue Sitzungen fest.
+Wer Codearbeit von Claude Code oder Codex an eine externe Agenten-Laufzeit delegiert, stößt schnell auf drei Ausfälle: Der Client wechselt mitten im Lauf stillschweigend das Modell oder das Arbeitsverzeichnis, lange Aufgaben hängen an unsichtbaren Freigaben fest oder verlieren bei einem Transportaussetzer ihren Fortschritt, und ein Neuladen des Hosts macht aktive Sitzungen zu `CONFIG_CONFLICT`.
 
-Entwickelt für DeepSeek Harness **0.2.2+** (`engines.dsh >=0.2.2-rc.1 <0.2.3`), unterstützt das Projekt mit einem gemeinsamen Paket sowohl das `web`- als auch das `desktop`-Profil.
+**Bridge-DSH** bettet ein natives Kontrollpanel (Einstellungen, Aufgaben, Diagnose) direkt unten rechts in DeepSeek Harness ein und stellt es über eine lokal gegenseitig gepinnte TLS-1.3-Pipe (`tls-pinned-v3`) bereit. Modellrouting, Standard-Workspace und Berechtigungen für neue Sitzungen werden an einer Stelle gesperrt; im Browser lassen sich Warteschlange, Freigabestatus und Selbstdiagnose live prüfen, Aufgaben abbrechen, inaktive Handles freigeben und Sitzungen über Neustarts hinweg fortsetzen — alles aus einem einzigen `dist-package/` für die Profile `web` und `desktop` (`0.2.2+`).
 
-> Inoffizielles Drittanbieter-Projekt ohne Verbindung zu DeepSeek, Anthropic oder OpenAI. Harness-Schnittstellen können sich zwischen Releases ändern; prüfen Sie vor Updates die Kompatibilitätshinweise.
+## Kernfunktionen
 
-> **Nur Archivierung:** Dauerhaftes Löschen ist in allen Plugin-Einstiegspunkten deaktiviert. `autoCleanupDays` archiviert lediglich inaktive `[MCP]`-Sitzungen mit der offiziellen Non-Stop-Option und lässt vorhandene Dateien sowie ältere Löschwarteschlangen unberührt.
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>Kontrolltor unten rechts</strong><br>
+      Der Einzelmodell-Modus sperrt Modell und Reasoning-Effort, der Provider-Modus erlaubt die Modellwahl innerhalb eines Providers. Berechtigungs-Presets (nur lesen, Workspace-Schreiben, voller Zugriff oder Standard) gelten nur für neu erstellte <code>[MCP]</code>-Sitzungen.
+    </td>
+    <td width="33%" valign="top">
+      <strong>TLS-Pipe mit gegenseitiger Authentifizierung</strong><br>
+      <code>bin/stdio.mjs</code> kommuniziert über eine benannte Windows-Pipe oder einen Unix-Socket und leitet beidseitig gepinnte Schlüssel aus <code>$DSH_HOME/harness-mcp-token.txt</code> ab (<code>tls-pinned-v3</code>). Optionales HTTP bleibt standardmäßig aus.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Fortsetzen nach Neustart und Wiederholung</strong><br>
+      Inaktive <code>[MCP]</code>-Sitzungen, die nach einem Neustart neu geladen werden, laufen sauber weiter, sofern Route und Freigaberichtlinie übereinstimmen. Ein einzelner <code>TRANSPORT</code>-Fehler wird automatisch einmal wiederholt, und <code>tasks.json</code> bleibt 7 Tage erhalten.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>Schlanke Planung und <code>wait_any</code></strong><br>
+      Mit <code>start_task</code> mehrere Läufe parallel starten, mit <code>wait_any</code> den ersten fertigen abholen, mit <code>get_session_result</code> das Ergebnis lesen und Nutzlasten über die kompakte Ansicht <code>verbose: false</code> verkleinern.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Live-Aufgaben, Diagnose und Archivschutz</strong><br>
+      Aktive, auf Freigabe wartende und unterbrochene Aufgaben in Echtzeit verfolgen, Läufe abbrechen oder inaktive Handles in der Oberfläche freigeben und eine maskierte <code>Diagnose</code> ausführen. Der nicht destruktive Archivschutz erhält alle Sitzungsdateien.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Ein Paket, beide Profile</strong><br>
+      Gebaut für DeepSeek Harness <code>&gt;=0.2.2-rc.1 &lt;0.2.3</code>. Dasselbe kompilierte <code>dist-package/</code> lässt sich direkt in <code>--profile web</code> und <code>--profile desktop</code> installieren.
+    </td>
+  </tr>
+</table>
 
-## Ansicht
+## In Harness: Toolbar und Architektur
 
-<p align="center">
-  <img src="docs/images/toolbar.png" alt="Bridge-DSH-Steuerleiste unten rechts in DeepSeek Harness Web" width="100%">
-</p>
-<p align="center"><sub>Echte Ansicht in DeepSeek Harness Web 0.2.2-rc.5: Status-Badge, aktive Einschränkungen, Modell-/Provider-Umschalter, Workspace-/Berechtigungsauswahl und Archivierungsbereich.</sub></p>
-
-## Warum eine Steuerung direkt in Harness?
-
-- **Modell und Provider zentral sperren:** Im Einzelmodell-Modus werden Modell und Reasoning-Effort gesperrt; im Provider-Modus bleiben sie standardmäßig gesperrt, solange Overrides nicht ausdrücklich aktiviert sind.
-- **Berechtigungen nur für neue Sitzungen:** Voreinstellungen (`read-only`, `workspace-write`, `danger-full-access` oder Harness-Standard) gelten ausschließlich beim Erstellen neuer `[MCP]`-Sitzungen; fortgesetzte Sitzungen behalten ihre Rechte, Freigaben bleiben einmalig.
-- **Nahtlos fortsetzen nach Neustarts:** Inaktive `[MCP]`-Sitzungen, die nach einem Harness-Neustart neu geladen oder in der Web-UI geöffnet wurden, lassen sich bei passender Route und Freigaberichtlinie direkt weiterführen statt pauschal mit `CONFIG_CONFLICT` abzubrechen.
-- **Nachverfolgung und Diagnose:** Aufgaben bleiben 7 Tage lokal gespeichert (`tasks.json`), senden alle 30 s Fortschrittsmeldungen, bieten mit `bridge_doctor` eine reine Lesediagnose und geben mit `release_session` eigene inaktive Handles frei.
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-settings.png" alt="Bridge-DSH-Einstellungsansicht in DeepSeek Harness Web" width="100%">
+      <br>
+      <b>Einstellungen</b> — Über der <code>MCP</code>-Pille am unteren Rand Modell oder Provider-Overrides, Standard-Workspace, Berechtigungen für neue Sitzungen und reversible Archivierung sperren.
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-tasks.png" alt="Bridge-DSH-Aufgabenansicht in DeepSeek Harness Web" width="100%">
+      <br>
+      <b>Aufgaben</b> — Live-Zähler für aktive, auf Freigabe wartende, unterbrochene und freigebbare Sitzungen, mit Abbruch und Freigabe inaktiver Handles per Klick.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-doctor.png" alt="Bridge-DSH-Diagnoseansicht in DeepSeek Harness Web" width="100%">
+      <br>
+      <b>Diagnose</b> — Maskierter Gesundheitsüberblick über Bridge-Schalter, lokale Pipe und Token, Storage-Root, Modellkatalog und verbleibenden Warteschlangenstatus.
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/architecture.svg" alt="TLS-gepinnte Pipe, Kontrolltor und Neustart-Übernahme von Bridge-DSH" width="100%">
+      <br>
+      <b>Architektur und Übernahme</b> — Ein beidseitig gepinntes <code>tls-pinned-v3</code>-Relay speist das Kontrolltor mit drei Tabs, inklusive sitzungsübergreifender Übernahme nach Neustarts und Schutz ausschließlich per Archivierung.
+    </td>
+  </tr>
+</table>
 
 ## Schnellstart
 
-Voraussetzungen: Node.js **22.19+**, npm, Git und DeepSeek Harness **0.2.2-rc.1 .. 0.2.2-rc.5**.
+Voraussetzungen: Node.js **22.19+**, npm, Git und DeepSeek Harness **0.2.2+** (`>=0.2.2-rc.1 <0.2.3`).
 
 ```sh
 git clone https://github.com/DRAG0NM/Bridge-DSH.git
@@ -47,7 +91,7 @@ npm ci
 npm run build
 ```
 
-Installieren Sie `dist-package/` in das gewünschte Harness-Profil (`web` oder `desktop`):
+Installieren Sie `dist-package/` in das Harness-Profil, das Sie verwenden (`web` oder `desktop`):
 
 ```sh
 # Web-Profil
@@ -57,7 +101,7 @@ dsh plugin --profile web add "/absoluter/pfad/Bridge-DSH/dist-package"
 dsh plugin --profile desktop add "/absoluter/pfad/Bridge-DSH/dist-package"
 ```
 
-Starten Sie Harness neu und registrieren Sie das stdio-Relay in Ihrem MCP-Client:
+Starten Sie Harness neu (`dsh web` oder die Desktop-App) und registrieren Sie das stdio-Relay in Ihrem MCP-Client:
 
 ```sh
 # Claude Code
@@ -67,42 +111,37 @@ claude mcp add --transport stdio --scope user dsh-harness -- node "/absoluter/pf
 codex mcp add dsh-harness -- node "/absoluter/pfad/Bridge-DSH/dist-package/bin/stdio.mjs"
 ```
 
-Öffnen Sie unten rechts die **MCP**-Kapsel in Harness, aktivieren Sie die Bridge, wählen Sie einen Standard-Workspace und prüfen Sie `harness_status`, `bridge_doctor` und `list_models`.
+Öffnen Sie unten rechts in Harness die **MCP**-Pille, prüfen Sie den aktiven Schalter, wählen Sie einen Standard-Workspace und rufen Sie zunächst `harness_status`, `bridge_doctor` und `list_models` auf, um die Verbindung zu bestätigen, bevor Sie Aufgaben starten.
 
-## Bereitgestellte MCP-Tools (16)
+## Die 16 bereitgestellten MCP-Tools
 
-| Gruppe | Tools | Funktion |
+| Gruppe | Tools | Zweck |
 |---|---|---|
-| Diagnose & Übersicht | `harness_status`, `bridge_doctor`, `list_models`, `list_workspaces` | Konfiguration prüfen, Nur-Lese-Diagnose zu Storage/Pipe/Katalog ausführen, erlaubte Modelle & Workspaces listen |
-| Aufgabenausführung | `run_task`, `start_task`, `wait_task`, `get_task`, `wait_any`, `list_tasks`, `cancel_task` | Aufgaben synchron oder im Hintergrund starten, mit Fortschritt warten, auf die erste beendete Aufgabe warten, nach `status` filtern, `settling`/Kürzung prüfen, abbrechen |
-| Sitzungszyklus | `list_sessions`, `release_session`, `get_session_result`, `manage_sessions`, `delete_session` | `owned`/`liveStatus` abfragen, eigene inaktive Handles entladen, das letzte Ergebnis einer Sitzung lesen, stapelweise archivieren/wiederherstellen (dauerhaftes Löschen immer blockiert) |
+| Diagnose und Übersicht (4) | `harness_status`, `bridge_doctor`, `list_models`, `list_workspaces` | Sperren und Bridge-Zustand lesen, maskierte Selbstprüfung von Pipe, Speicher und Katalog ausführen, erlaubte Modelle und Workspaces auflisten |
+| Aufgabenausführung (7) | `run_task`, `start_task`, `wait_task`, `get_task`, `wait_any`, `list_tasks`, `cancel_task` | Aufgaben synchron oder im Hintergrund starten, mit Fortschritt alle 30 s warten, die erste fertige Aufgabe aus mehreren IDs abholen, nach `status` filtern, `settling` und Kürzung prüfen, aktive Arbeit abbrechen |
+| Sitzungsverwaltung (5) | `list_sessions`, `release_session`, `get_session_result`, `manage_sessions`, `delete_session` | `owned` / `liveStatus` prüfen, inaktive eigene Handles entladen, das letzte Ergebnis einer Sitzung lesen, stapelweise archivieren oder wiederherstellen (`delete_session` zeigt eine Vorschau und schützt Dateien, indem dauerhaftes Löschen abgelehnt wird) |
 
-- Ein `wait_task`-Aufruf sollte `timeoutSec` von höchstens 300 Sekunden verwenden; ein Timeout bricht die Aufgabe nicht ab, warten Sie mit derselben `taskId` erneut.
-- `verbose: false` liefert die kompakte Ansicht (`taskPreview` und `result.recentTools`) ohne vollständige `task` und `result.toolCalls`. `run_task`, `wait_task` und `get_task` liefern standardmäßig die vollständige Ansicht, `wait_any` und `get_session_result` die kompakte.
-- Eine Anfrage, die mit `TRANSPORT` scheitert, wird nach kurzer Pause einmal wiederholt; zwei aufeinanderfolgende `TRANSPORT`-Fehler beenden die Aufgabe als `failed`.
-- Das Ändern von Host-Einstellungen außerhalb der Toolbar (etwa `maxConcurrentTasks`, Standard `2`) lädt das Plugin neu und bricht die vom Plugin gehaltenen Aufgaben ab; angehängte Arbeit eines anderen Eigentümers wird als `interrupted` detachiert. Ändern Sie sie, solange keine Aufgabe aktiv ist.
+<details>
+<summary><b>Tool-Referenz und Laufzeitverhalten</b></summary>
 
-## Verbindung und Berechtigungsgrenzen
+- **Diagnose und Übersicht:** `harness_status` liefert Schalterzustand, Modell-/Provider-Modus, Freigabe- und Berechtigungseinstellungen, Archivkonfiguration sowie Start- und Speicherfehler. `bridge_doctor` führt schreibgeschützte Prüfungen von Storage-Root, Pipe, Endpunkt und Token, Sitzungen, Modellen, Diensten und Löschwarteschlangen aus, ohne Geheimnisse auszugeben. `list_models` listet erlaubte Provider und Modelle unter der aktiven Sperre, `list_workspaces` die Harness-Workspaces samt Standardmarkierung.
+- **Aufgabenausführung und kompakte Ansichten:** `run_task` blockiert bis zum Abschluss, `start_task` kehrt sofort zurück. `wait_task` akzeptiert `timeoutSec` (empfohlenes Maximum `300`; ein Timeout bricht die Aufgabe nie ab und liefert bei aktiver Aufgabe `nextAction: "wait_task"`). `wait_any` kehrt zurück, sobald eine der `taskIds[]` fertig ist, während die übrigen weiterlaufen. `get_task` liest den aktuellen Zustand ohne Blockieren, `list_tasks` filtert nach `activeOnly` / `status[]` / `limit` und zeigt `settling`, `cancel_task` fordert den Abbruch an. Mit `verbose: false` enthält die Antwort `taskPreview` und `result.recentTools` statt vollständiger `task` und `result.toolCalls` (`run_task`, `wait_task` und `get_task` liefern standardmäßig `true`; `wait_any` und `get_session_result` `false`).
+- **Sitzungslebenszyklus:** `list_sessions` meldet `owned`, `live` und `liveStatus` je Workspace. `release_session` gibt einen inaktiven, bridge-eigenen Handle frei und lässt Sitzungsdateien unberührt. `get_session_result` liefert die letzte Aufgabenzusammenfassung, den Live-Zustand oder den Status `disk-only`. `manage_sessions` zeigt eine Vorschau und führt reversible Archivierungs- und Wiederherstellungsaktionen aus; `delete_session` schützt Sitzungsdateien und lehnt dauerhaftes Löschen stets ab (`PERMANENT_DELETE_UNSUPPORTED`).
+- **Transport- und Freigabeschichten:** Ein einzelner `TRANSPORT`-Fehler wird nach kurzer Pause automatisch einmal wiederholt (`transportRetries: 1`); zwei aufeinanderfolgende Fehler markieren die Aufgabe als `failed`. Die MCP-Tool-Freigabe im Client und die Ausführungsfreigabe in Harness bleiben getrennte Schichten: Das Erlauben von `run_task` umgeht niemals Sandbox oder Freigabeschranken von Harness. Das Ändern von Host-Einstellungen außerhalb der Toolbar (etwa `maxConcurrentTasks`, Standard `2`) lädt das Plugin neu und bricht die gehaltenen Aufgaben ab, während nicht eigene Arbeit als `interrupted` abgekoppelt wird.
 
-1. Der MCP-Client startet `dist-package/bin/stdio.mjs` über stdio.
-2. Das Relay authentifiziert sich über eine lokale Windows-Named-Pipe oder einen Unix-Socket mittels gegenseitig gepinnter TLS-1.3-Schlüssel aus `$DSH_HOME/harness-mcp-token.txt` (`tls-pinned-v3`; optionales HTTP ist standardmäßig aus).
-3. Client-seitige MCP-Tool-Freigabe und Harness-Ausführungsfreigabe bleiben getrennte Ebenen: Wer `run_task` erlaubt, umgeht damit weder die Sandbox noch Harness-Einzelabfragen innerhalb der delegierten Sitzung.
-
-## Verifizierungsstand
-
-- **Offline-Gate (`npm run check`):** bestanden auf `0.2.2-rc.1` (TypeScript, Build, 6 Testsuiten und `scripts/verify-dist.mjs`). CI läuft auf `ubuntu-latest` und `windows-latest` (Node 22).
-- **Isolierter `0.2.2-rc.5`-Web-Host:** Installation per `dsh plugin --profile web add`, Start, TLS-gepinntes stdio-Relay, 16 MCP-Tools, `harness_status`/`bridge_doctor`/`list_models`/`list_workspaces`, Web-Client-Laden sowie Rendering und Umschalten der `shell.overlay`-Steuerleiste im echten Browser ohne UI-Fehler geprüft.
-- **Lokal nicht getestet:** vollständiger Modell-/Tool-Durchlauf mit echten Zugangsdaten, Klick auf das Seitenleisten-Sitzungsmenü `…`, `0.2.2+`-Desktop-Binary sowie macOS/Linux-Hosts. Details in [docs/development-plan.md](docs/development-plan.md).
+</details>
 
 ## Dokumentation
 
-- [Installation & setup (EN)](docs/installation.md) · [安装与客户端接入 (简体中文)](docs/installation.zh-CN.md)
-- [Configuration & permissions (EN)](docs/configuration.md) · [配置与权限边界 (简体中文)](docs/configuration.zh-CN.md)
-- [Tool reference & recovery (EN)](docs/usage.md) · [工具参考与恢复 (简体中文)](docs/usage.zh-CN.md)
-- [Troubleshooting (EN)](docs/troubleshooting.md) · [故障排查 (简体中文)](docs/troubleshooting.zh-CN.md)
-- [Architektur & Design (简体中文)](docs/design.md) · [Entwicklungsplan & Matrix (简体中文)](docs/development-plan.md)
-- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+- [Installation und Client-Einrichtung (EN)](docs/installation.md) · [安装与客户端接入 (简中)](docs/installation.zh-CN.md)
+- [Konfiguration, Modellsperren und Berechtigungen (EN)](docs/configuration.md) · [配置与权限边界 (简中)](docs/configuration.zh-CN.md)
+- [Tool-Referenz, Sitzungsbesitz und Wiederherstellung (EN)](docs/usage.md) · [工具参考与恢复 (简中)](docs/usage.zh-CN.md)
+- [Fehlerbehebung und Wartungsgrenzen (EN)](docs/troubleshooting.md) · [故障排查 (简中)](docs/troubleshooting.zh-CN.md)
+- [Architektur und Design (简中)](docs/design.md) · [Entwicklungsplan und Kompatibilitätsmatrix (简中)](docs/development-plan.md)
+- [Contributing (EN)](CONTRIBUTING.md) · [Beitragsleitfaden (简中)](CONTRIBUTING.zh-CN.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+Die historischen Prüfprotokolle der 0.2.x-Desktop-Basis bleiben auf Chinesisch: [audit-2026-10-17](docs/audit-2026-10-17.md), [desktop-2026-10-18](docs/desktop-2026-10-18.md), [ui-permissions-2026-10-18](docs/ui-permissions-2026-10-18.md) und [recheck-0.2.4](docs/recheck-0.2.4.md).
 
 ## Lizenz
 
-[MIT](LICENSE). Drittanbieter- und Abhängigkeitslizenzen stehen in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). Drittanbieter- und eingebettete Abhängigkeitslizenzen stehen in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

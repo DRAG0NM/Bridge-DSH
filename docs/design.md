@@ -281,11 +281,14 @@ stateDiagram-v2
 - `bridge.log` 记录 token 生成、管道监听、任务生命周期、审批事件与配置冲突；注意日志可能含会话 ID 与工具名，分享前脱敏。
 - `harness_status` 适合快速读开关与模型；`bridge_doctor` 适合排查“为什么连不上/为什么任务没动”。
 
-### 工具栏 UI（Style A · Native Precision）
+### 工具栏 UI（Style A · Native Precision）与三视图控制
 
-- 位置：`shell.overlay` 的右下角浮动控制面板；收起时是 `MCP` 状态胶囊，展开后是模型/供应商/工作区/权限控件与归档入口。
+- 位置：`shell.overlay` 的右下角浮动控制面板；收起时是 `MCP` 状态胶囊（随待审批、活跃任务或自检状态联动提示），展开后提供**设置 / 任务 / 诊断**三个标签视图。
+- 设置视图（[`src/client/index.tsx`](../src/client/index.tsx)）：桥接总开关、单模型/供应商模式、默认工作区、新建 MCP 会话权限预设及会话归档区。
+- 任务视图（[`src/client/tasks-panel.tsx`](../src/client/tasks-panel.tsx)）：通过设置信箱 `inspect-status` 实时获取活跃、待审批、中断与可释放自有会话，支持经 `cancel-task` / `release-session` 直接取消活跃任务或释放空闲句柄。
+- 诊断视图（[`src/client/doctor-panel.tsx`](../src/client/doctor-panel.tsx)）：展示服务端脱敏后的只读自检快照（桥接开关、本地管道与令牌、存储根目录、模型目录、服务依赖与待删除队列状态），不传输也不显示原始令牌或绝对路径。
 - 视觉：Style A · Native Precision——贴合 Harness 的克制排版与明暗主题，强调状态徽标与锁定约束，不使用第三方设计语言。
-- 实测：`0.2.2-rc.5` 隔离 Web 宿主中由协调侧用真实浏览器验证渲染、展开/收起、标签与开关切换，未出现 `.dmb-error` 错误条；实机截图见 [`docs/images/toolbar.png`](images/toolbar.png)。侧边栏会话“…”菜单项未单独点击验证。
+- 实测：`0.2.2-rc.5` 隔离 Web 宿主中用真实浏览器验证三视图渲染、展开/收起、标签与开关切换均零报错、零溢出；实机截图见 [`docs/images/toolbar-settings.png`](images/toolbar-settings.png)、[`docs/images/toolbar-tasks.png`](images/toolbar-tasks.png)、[`docs/images/toolbar-doctor.png`](images/toolbar-doctor.png)（完整窗口见 [`docs/images/toolbar.png`](images/toolbar.png)）。侧边栏会话“…”菜单项未单独点击验证。
 - 本文档不把该截图当作其他平台或其他主题的证明。
 
 ---
@@ -304,10 +307,9 @@ stateDiagram-v2
 
 | 验证 | 状态 |
 | --- | --- |
-| 0.2.2-rc.1 离线全套（typecheck/build/6 套/verify-dist） | 已覆盖 |
-| 0.2.2-rc.5 隔离安装、启动、管道、MCP 14 工具、Web client 资源 200 | 已覆盖（2026-12-08，Wave 5A 前） |
-| Wave 5B：16 工具契约、`wait_any` / `get_session_result` / `verbose` / `TRANSPORT` 重试的离线回归 | 已覆盖（离线）；rc.5 真机 16 工具未重跑 |
-| Style A 工具栏真实浏览器渲染与交互（`shell.overlay`、`MCP` 胶囊、弹窗、标签与开关切换无 `.dmb-error`） | 已覆盖（2026-12-08，`0.2.2-rc.5` 隔离 `DSH_HOME`；实机图 `docs/images/toolbar.png`；侧边栏“…”菜单未单独点击） |
+| 0.2.2-rc.1 离线全套（typecheck/build/7 套含 `toolbar-inspect.mjs`/verify-dist） | 已覆盖 |
+| 0.2.2-rc.5 隔离安装、启动、管道、16 个 MCP 工具全过、Web client 资源 200 | 已覆盖（2026-12-09，Wave 6） |
+| Style A 三视图工具栏真实浏览器渲染与交互（`设置 / 任务 / 诊断` 与 `MCP` 胶囊零报错、零溢出） | 已覆盖（2026-12-09，`0.2.2-rc.5` 隔离 `DSH_HOME`；实机图 `toolbar-{settings,tasks,doctor}.png`；侧边栏“…”菜单未单独点击） |
 | 带真实模型凭证的完整聊天回合 | **未覆盖**（隔离环境无凭证） |
 | `0.2.2+` Desktop 二进制安装/运行（同一 `dist-package/`） | **未覆盖**；与 Web 共享前端与核心契约，但未在本机实跑 |
 | macOS / Linux 真机、Windows 命名管道以外的系统集成 | **未覆盖** |
@@ -335,4 +337,4 @@ stateDiagram-v2
 - Harness 官方包：`@deepseek-ai/dsh-agent`、`dsh-user-approval`、`dsh-permission-presets`、`dsh-session-projection`（`0.2.2-rc.1/rc.5`）。
 - 工程成熟度参照（**仅规范，不取设计**）：[`DRAG0NM/Pare-DSH`](https://github.com/DRAG0NM/Pare-DSH)。
 - 版本演进与实测记录：[`docs/development-plan.md`](development-plan.md)。
-- Style A 工具栏实机图：[`docs/images/toolbar.png`](images/toolbar.png)（`0.2.2-rc.5` Web，协调侧真实浏览器验证）。
+- Style A 三视图实机图：[`docs/images/toolbar-settings.png`](images/toolbar-settings.png)、[`docs/images/toolbar-tasks.png`](images/toolbar-tasks.png)、[`docs/images/toolbar-doctor.png`](images/toolbar-doctor.png)（完整窗口见 [`docs/images/toolbar.png`](images/toolbar.png)，`0.2.2-rc.5` Web 真实浏览器验证）。

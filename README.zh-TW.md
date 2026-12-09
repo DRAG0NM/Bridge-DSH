@@ -14,31 +14,75 @@
   <img alt="License" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
-Bridge-DSH 透過本機 TLS 雙向認證管線，將 DeepSeek Harness 代理接給 Claude Code、Codex 等 MCP 客戶端，並在 Harness 右下角提供一個控制浮窗，用來鎖定供應商、模型、預設工作區與新會話權限。
+把程式任務從 Claude Code 或 Codex 委派給外部代理時，最頭疼的是三件事：上游用戶端私自換模型或換目錄跑偏、長任務跑到一半遇到隱形審批卡死或瞬斷丟進度、Harness 重啟重載後原有會話接不回來直接報錯。
 
-支援 DeepSeek Harness **0.2.2+**（`engines.dsh >=0.2.2-rc.1 <0.2.3`），同一份建置產物同時適用於 `web` 與 `desktop` 兩個 profile。
+**Bridge-DSH** 在 DeepSeek Harness 右下角直接嵌入一套原生控制面板（設定、任務、診斷），並透過本機雙向認證的 TLS 1.3 管線（`tls-pinned-v3`）對外提供服務。模型路由、工作區與新會話權限全部鎖在控制面入口，網頁端可即時觀測佇列、審批狀態與自檢結果，並支援單鍵取消、釋放閒置控制碼及跨重啟續跑——同一份 `dist-package/` 產物同時適用於 `web` 與 `desktop` 雙端（`0.2.2+`）。
 
-> 第三方非官方專案，與 DeepSeek、Anthropic、OpenAI 無隸屬關係。Harness 外掛介面仍在預覽階段，升級前請確認相容範圍。
+## 核心能力矩陣
 
-> **自動維護僅封存：** 外掛內所有永久刪除入口均已停用。`autoCleanupDays` 只會以官方非停止選項封存符合條件的舊 `[MCP]` 會話，保留所有會話檔案，也不會更動舊版待刪除紀錄。詳見[維護邊界](docs/troubleshooting.zh-CN.md#清理限制与待删除队列)。
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>右下角控制門禁</strong><br>
+      單模型模式鎖定模型與推理等級，供應商模式可依需求放開同供應商選模。新建權限預設（唯讀、工作區寫入、完整權限或預設）僅作用於新建的 <code>[MCP]</code> 會話。
+    </td>
+    <td width="33%" valign="top">
+      <strong>TLS 雙向認證管線</strong><br>
+      <code>bin/stdio.mjs</code> 透過本機具名管線或 Unix socket 通訊，由 <code>$DSH_HOME/harness-mcp-token.txt</code> 衍生雙方公鑰 pin（<code>tls-pinned-v3</code>），可選 HTTP 預設關閉。
+    </td>
+    <td width="33%" valign="top">
+      <strong>斷線可續與瞬斷重試</strong><br>
+      Harness 重啟或重載後，路由與審批策略一致的空閒 <code>[MCP]</code> 會話可直接接回續跑。單次 <code>TRANSPORT</code> 瞬斷自動退避重試 1 次，任務索引本機持久化保留 7 天。
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>精簡排程與多任務 <code>wait_any</code></strong><br>
+      用 <code>start_task</code> 並行派活、<code>wait_any</code> 等待任一任務先完成、<code>get_session_result</code> 讀取最近產出；支援 <code>verbose: false</code> 精簡回傳，減少主代理上下文開銷。
+    </td>
+    <td width="33%" valign="top">
+      <strong>網頁即時觀測與封存保護</strong><br>
+      網頁端隨時查看活躍／待審批／中斷任務、點按取消或釋放閒置控制碼，並查看脫敏 <code>診斷</code> 快照。預設非破壞性封存保護，保留全部會話檔案，絕不誤刪歷史。
+    </td>
+    <td width="33%" valign="top">
+      <strong>單包雙端適配</strong><br>
+      面向 DeepSeek Harness <code>&gt;=0.2.2-rc.1 &lt;0.2.3</code> 建置，同一份 <code>dist-package/</code> 可直接裝入 <code>--profile web</code> 與 <code>--profile desktop</code>。
+    </td>
+  </tr>
+</table>
 
-## 介面實拍
+## 實景介面與架構流轉
 
-<p align="center">
-  <img src="docs/images/toolbar.png" alt="DeepSeek Harness Web 0.2.2-rc.5 中的 Bridge-DSH 右下角控制浮窗" width="100%">
-</p>
-<p align="center"><sub>DeepSeek Harness Web 0.2.2-rc.5 實機畫面：頂部狀態與限制標籤、單模型／供應商切換、工作區與新會話權限設定，以及摺疊封存區。</sub></p>
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-settings.png" alt="DeepSeek Harness Web 右下角 Bridge-DSH 設定視圖" width="100%">
+      <br>
+      <b>設定（Settings）</b> — 貼合底部 <code>MCP</code> 狀態膠囊，集中鎖定單模型／供應商、預設工作區、新會話權限與可逆封存策略。
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-tasks.png" alt="DeepSeek Harness Web 右下角 Bridge-DSH 任務視圖" width="100%">
+      <br>
+      <b>任務（Tasks）</b> — 即時聚合活躍、待審批、中斷與可釋放會話計數，支援在介面直接取消活躍任務並釋放閒置自有控制碼。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-doctor.png" alt="DeepSeek Harness Web 右下角 Bridge-DSH 診斷視圖" width="100%">
+      <br>
+      <b>診斷（Doctor）</b> — 脫敏展示橋接開關、本機管線與權杖、儲存根目錄、模型目錄、服務相依及佇列保留狀態，絕不暴露金鑰。
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/architecture.svg" alt="Bridge-DSH TLS 雙向管線、三視圖門禁與重啟接管流轉圖" width="100%">
+      <br>
+      <b>管線與接管流轉</b> — <code>tls-pinned-v3</code> 本機管線直連三視圖控制門禁，串接跨重啟會話接管（<code>owned</code> / <code>ledger</code> / <code>disk</code>）與封存保護。
+    </td>
+  </tr>
+</table>
 
-## 為什麼把控制面留在 Harness 裡
+## 快速上手
 
-- **模型與供應商集中在 UI 鎖定**：單模型模式連同推理等級一起鎖定；供應商模式預設同樣鎖定，只有在浮窗主動開啟覆寫開關後，呼叫端才能在同一供應商內挑選模型。
-- **權限只套用在新會話**：新會話權限預設（唯讀、工作區存取、完整權限或跟隨 Harness 預設）只影響新建的 `[MCP]` 會話；續聊與恢復保留既有權限，審批維持單次有效。
-- **重啟後仍可接續舊會話**：Harness 重啟載入或網頁端開啟過的閒置 `[MCP]` 會話，只要模型路由與審批策略相符就能直接續跑，不會一律回報 `CONFIG_CONFLICT`。
-- **任務可追蹤、狀態可自檢**：任務紀錄本機保存 7 天（`tasks.json`），等待期間每 30 秒回傳進度，並提供 `bridge_doctor` 唯讀診斷與 `release_session` 閒置控制碼釋放。
-
-## 快速開始
-
-需求環境：Node.js **22.19+**、npm、Git，以及 DeepSeek Harness **0.2.2-rc.1 .. 0.2.2-rc.5**。
+執行環境：Node.js **22.19+**、npm、Git，以及 DeepSeek Harness **0.2.2+**（`>=0.2.2-rc.1 <0.2.3`）。
 
 ```sh
 git clone https://github.com/DRAG0NM/Bridge-DSH.git
@@ -47,17 +91,17 @@ npm ci
 npm run build
 ```
 
-依你使用的 Harness 環境將 `dist-package/` 安裝到對應 profile（同一份產物共用）：
+依你的宿主環境，將同一份 `dist-package/` 安裝到對應 profile：
 
 ```sh
 # Web 版
 dsh plugin --profile web add "/絕對路徑/Bridge-DSH/dist-package"
 
-# Desktop 桌面版（0.2.2+）
+# Desktop 桌面端（0.2.2+）
 dsh plugin --profile desktop add "/絕對路徑/Bridge-DSH/dist-package"
 ```
 
-重啟 Harness（`dsh web` 或桌面應用程式），再將 stdio 中繼腳本註冊進 MCP 客戶端：
+重啟 Harness（`dsh web` 或桌面端），接著把 stdio 中繼腳本註冊進你的 MCP 用戶端：
 
 ```sh
 # Claude Code
@@ -67,42 +111,37 @@ claude mcp add --transport stdio --scope user dsh-harness -- node "/絕對路徑
 codex mcp add dsh-harness -- node "/絕對路徑/Bridge-DSH/dist-package/bin/stdio.mjs"
 ```
 
-打開 Harness 右下角的 **MCP** 膠囊確認已開啟、選好預設工作區，並先從客戶端呼叫 `harness_status`、`bridge_doctor` 與 `list_models` 確認連線後再執行任務。
+打開 Harness 右下角 **MCP** 膠囊確認開關已開啟、選好預設工作區，並在用戶端先呼叫 `harness_status`、`bridge_doctor` 與 `list_models` 確認連通後再派發任務。
 
 ## 提供的 16 個 MCP 工具
 
-| 分類 | 工具 | 用途 |
+| 分組 | 工具 | 作用 |
 |---|---|---|
-| 診斷與查詢 | `harness_status`、`bridge_doctor`、`list_models`、`list_workspaces` | 檢視橋接設定、執行唯讀儲存／管線／模型目錄檢查、列出可用模型與工作區 |
-| 任務執行 | `run_task`、`start_task`、`wait_task`、`get_task`、`wait_any`、`list_tasks`、`cancel_task` | 同步或背景執行任務、帶進度等待、等待任一個任務先完成、依 `status` 篩選找回任務、檢視 `settling` 與截斷標記、取消任務 |
-| 會話生命週期 | `list_sessions`、`release_session`、`get_session_result`、`manage_sessions`、`delete_session` | 檢視 `owned` / `liveStatus` 狀態、釋放閒置自有控制碼、依會話讀取最近結果、批次封存／取消封存（永久刪除一律拒絕） |
+| 診斷與查詢（4） | `harness_status`、`bridge_doctor`、`list_models`、`list_workspaces` | 讀取目前門禁約束與狀態、執行脫敏管線／儲存／模型目錄自檢、列出允許模型與工作區 |
+| 任務執行（7） | `run_task`、`start_task`、`wait_task`、`get_task`、`wait_any`、`list_tasks`、`cancel_task` | 同步或背景啟動任務、帶 30 秒進度阻塞等待、等待任一任務先完成、依 `status` 篩選找回任務、檢視 `settling` 與截斷標記、取消任務 |
+| 會話管理（5） | `list_sessions`、`release_session`、`get_session_result`、`manage_sessions`、`delete_session` | 檢視 `owned` / `liveStatus` 歸屬狀態、釋放閒置自有控制碼、依會話讀取最近產出、批次封存／取消封存（`delete_session` 僅預覽並保護會話檔案不被永久刪除） |
 
-- 單次 `wait_task` 的 `timeoutSec` 建議不超過 300 秒；逾時不會取消任務，可用同一 `taskId` 再次等待。
-- `verbose: false` 回傳精簡檢視（`taskPreview` 與 `result.recentTools`），不包含完整 `task` 與 `result.toolCalls`。`run_task`、`wait_task`、`get_task` 預設完整檢視，`wait_any` 與 `get_session_result` 預設精簡檢視。
-- 單次請求遇到 `TRANSPORT` 暫時性錯誤會自動重試 1 次；連續兩次 `TRANSPORT` 失敗才把任務判為 `failed`。
-- 在工具列之外修改宿主設定（如 `maxConcurrentTasks`，預設 `2`）會觸發外掛重新載入，並取消外掛持有中的執行任務；由其他元件擁有的附著任務會 detach 並標為 `interrupted`。請在沒有活動任務時修改。
+<details>
+<summary><b>工具速查與運行機制說明</b></summary>
 
-## 連線與權限邊界
+- **診斷與查詢**：`harness_status` 回傳開關狀態、模型／供應商鎖、審批與權限預設、自動封存及啟動或儲存異常；`bridge_doctor` 對儲存根、管線與端點、權杖可讀性、會話帳本、模型目錄、服務相依及待刪除歷史做唯讀自檢（不輸出金鑰）；`list_models` 依目前鎖定範圍列出可用模型；`list_workspaces` 列出可用工作區並標記預設項。
+- **任務執行與精簡檢視**：`run_task` 阻塞等待終態，`start_task` 立即回傳；`wait_task` 建議單次 `timeoutSec` 不超過 `300` 秒（逾時不取消任務，仍在執行時附帶 `nextAction: "wait_task"`）；`wait_any` 等待 `taskIds[]` 中任一任務完成而其餘繼續執行；`get_task` 非阻塞讀取目前快照；`list_tasks` 支援 `activeOnly` / `status[]` / `limit` 與 `settling` 標記；`cancel_task` 請求取消。傳入 `verbose: false` 時以 `taskPreview` 和 `result.recentTools` 取代完整正文與呼叫列表（`run_task`、`wait_task`、`get_task` 預設 `true`，`wait_any` 與 `get_session_result` 預設 `false`）。
+- **會話生命週期**：`list_sessions` 展示各工作區會話的 `owned`、`live` 與 `liveStatus`；`release_session` 釋放閒置的自有 live 控制碼並保留檔案與帳本；`get_session_result` 唯讀取得會話最近結果或 `disk-only` 狀態；`manage_sessions` 支援預覽後批次封存與取消封存；`delete_session` 預設執行封存保護，所有永久刪除請求均安全拒絕（`PERMANENT_DELETE_UNSUPPORTED`）。
+- **傳輸重試與雙層審批**：單次請求若以 `TRANSPORT` 瞬時失敗結束，橋接會在短暫退避後自動重試 1 次（`transportRetries: 1`），連續兩次失敗才判為 `failed`。用戶端允許呼叫 MCP 工具與 Harness 內部工具／沙箱審批相互獨立，不會繞過你在工具列或會話裡設定的權限邊界；在工具列之外修改宿主設定（如 `maxConcurrentTasks`，預設 `2`）會觸發外掛重新載入並取消目前持有任務（非自有任務則 detach 為 `interrupted`），請在無活動任務時調整。
 
-1. MCP 客戶端透過 stdio 啟動 `dist-package/bin/stdio.mjs`。
-2. 中繼腳本讀取 `$DSH_HOME/harness-mcp-token.txt` 衍生雙向憑證金鑰，經由本機具名管線（Windows）或 Unix socket 建立 TLS 1.3 加密通道（`tls-pinned-v3`；選用 HTTP 預設關閉）。
-3. **允許客戶端呼叫 MCP 工具不等同允許 Harness 智能體執行高風險操作**：MCP 呼叫許可與 Harness 內部的沙箱／人工審批分屬兩層控制。
+</details>
 
-## 驗證現況
+## 詳細文件
 
-- **離線門禁（`npm run check`）**：於 `0.2.2-rc.1` 相依套件全量通過（`tsc -p .`、`build.mjs`、`smoke`、`units`、`regression`、`pipe-security`、`recheck`、`maintenance` 與 `scripts/verify-dist.mjs`）；CI 於 Ubuntu 與 Windows（Node 22）執行。
-- **隔離 `0.2.2-rc.5` Web 實機**：實測通過 `dsh plugin --profile web add`、啟動、TLS 管線連線、16 個工具註冊、`harness_status` / `bridge_doctor` / `list_models` / `list_workspaces`，以及真實瀏覽器內 `shell.overlay` 工具列渲染與切換（無介面錯誤）。
-- **本機尚未涵蓋**：帶真實供應商憑證的模型／工具完整回合、側邊欄會話 `…` 選單實機點擊、`0.2.2+` Desktop 二進位實機，以及 macOS/Linux 實機。細節見 [docs/development-plan.md](docs/development-plan.md)。
-
-## 相關文件
-
-- [Installation & setup (EN)](docs/installation.md) · [安装与客户端接入 (简中)](docs/installation.zh-CN.md)
-- [Configuration & permissions (EN)](docs/configuration.md) · [配置与权限边界 (简中)](docs/configuration.zh-CN.md)
-- [Tool reference & recovery (EN)](docs/usage.md) · [工具参考与恢复 (简中)](docs/usage.zh-CN.md)
-- [Troubleshooting (EN)](docs/troubleshooting.md) · [故障排查 (简中)](docs/troubleshooting.zh-CN.md)
+- [Installation & setup (EN)](docs/installation.md) · [安裝與用戶端接入 (简中)](docs/installation.zh-CN.md)
+- [Configuration & permissions (EN)](docs/configuration.md) · [設定與權限邊界 (简中)](docs/configuration.zh-CN.md)
+- [Tool reference & recovery (EN)](docs/usage.md) · [工具參考與恢復 (简中)](docs/usage.zh-CN.md)
+- [Troubleshooting (EN)](docs/troubleshooting.md) · [故障排查與維護邊界 (简中)](docs/troubleshooting.zh-CN.md)
 - [架構設計稿 (简中)](docs/design.md) · [開發計畫與相容矩陣 (简中)](docs/development-plan.md)
-- [Contributing (EN)](CONTRIBUTING.md) · [贡献指南 (简中)](CONTRIBUTING.zh-CN.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+- [Contributing (EN)](CONTRIBUTING.md) · [貢獻指南 (简中)](CONTRIBUTING.zh-CN.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+早期 0.2.x 桌面端歷史驗證記錄仍保留中文原檔：[可靠性改動](docs/audit-2026-10-17.md)、[桌面連線驗證](docs/desktop-2026-10-18.md)、[新會話權限驗證](docs/ui-permissions-2026-10-18.md)、[0.2.4 維護說明](docs/recheck-0.2.4.md)。
 
 ## 授權條款
 
-[MIT](LICENSE)。第三方與相依授權詳見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+[MIT](LICENSE)。第三方與內建相依授權詳見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

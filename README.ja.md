@@ -7,38 +7,82 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-4D6BFE?style=flat-square&labelColor=1F2328">
+  <img alt="バージョン" src="https://img.shields.io/badge/version-0.3.0-4D6BFE?style=flat-square&labelColor=1F2328">
   <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
-  <img alt="Profiles" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
-  <img alt="MCP Tools" src="https://img.shields.io/badge/MCP%20tools-16-16A34A?style=flat-square&labelColor=1F2328">
-  <img alt="License" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
+  <img alt="プロファイル" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
+  <img alt="MCP ツール" src="https://img.shields.io/badge/MCP%20tools-16-16A34A?style=flat-square&labelColor=1F2328">
+  <img alt="ライセンス" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
-Bridge-DSH は、ローカルの TLS 相互認証パイプ経由で DeepSeek Harness エージェントを Claude Code や Codex などの MCP クライアントへ接続するプラグインです。Harness 画面右下のツールバーで、プロバイダー、モデル、既定ワークスペース、新規セッション権限を固定できます。
+Claude Code や Codex から外部エージェントランタイムへコーディング作業を委任すると、次の 3 つの問題ですぐに行き詰まります。クライアントが実行中に無言でモデルや作業ディレクトリを切り替えてしまう、長時間タスクが見えない承認待ちで止まるか通信の瞬断で進捗を失う、ホストの再読み込みで既存セッションが `CONFIG_CONFLICT` になる、というものです。
 
-DeepSeek Harness **0.2.2+**（`engines.dsh >=0.2.2-rc.1 <0.2.3`）に対応しており、単一のビルドで `web` と `desktop` の両プロファイルで動作します。
+**Bridge-DSH** は DeepSeek Harness の右下にネイティブのコントロールパネル（設定・タスク・診断）を直接埋め込み、ローカルの相互認証済み TLS 1.3 パイプ（`tls-pinned-v3`）でサービスを公開します。モデルのルーティング、ワークスペース、新規セッション権限はすべてコントロールパネルで固定し、Web 画面からキュー・承認状態・自己診断結果をリアルタイムに確認できます。ワンクリックのキャンセル、アイドルハンドルの解放、再起動をまたぐセッション継続にも対応し、同一の `dist-package/` を `web` と `desktop` の両プロファイルで使えます（`0.2.2+`）。
 
-> サードパーティ製の非公式プラグインであり、DeepSeek、Anthropic、OpenAI とは無関係です。Harness の仕様はプレビュー版のため更新時に変わる可能性があります。
+## コア機能マトリクス
 
-> **アーカイブ専用メンテナンス：** プラグイン内の完全削除機能はすべて無効化されています。`autoCleanupDays` は非停止オプションで古い `[MCP]` セッションをアーカイブするだけで、ファイルや既存の保留削除レコードは変更しません。
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>右下のコントロールゲート</strong><br>
+      単一モデルモードではモデルと推論レベルを固定し、プロバイダーモードでは同じプロバイダー内のモデル選択を必要に応じて開放します。新規セッション権限（読み取り専用・ワークスペース書き込み・フルアクセス・既定）は新しく作成する <code>[MCP]</code> セッションにのみ適用されます。
+    </td>
+    <td width="33%" valign="top">
+      <strong>TLS 相互認証パイプ</strong><br>
+      <code>bin/stdio.mjs</code> はローカルの名前付きパイプまたは Unix ソケットで通信し、<code>$DSH_HOME/harness-mcp-token.txt</code> から双方の公開鍵 pin を導出します（<code>tls-pinned-v3</code>）。任意の HTTP は既定で無効です。
+    </td>
+    <td width="33%" valign="top">
+      <strong>再起動後の継続と瞬断リトライ</strong><br>
+      Harness の再起動や再読み込み後も、ルートと承認ポリシーが一致するアイドル状態の <code>[MCP]</code> セッションはそのまま継続できます。単発の <code>TRANSPORT</code> 瞬断は自動で 1 回リトライし、タスク索引はローカルに 7 日間保持されます。
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>簡潔なスケジューリングと <code>wait_any</code></strong><br>
+      <code>start_task</code> で並行してタスクを投入し、<code>wait_any</code> で最初に終わったタスクを待ち、<code>get_session_result</code> で直近の成果を取得します。<code>verbose: false</code> の簡易返却でメインエージェントのコンテキスト消費を抑えられます。
+    </td>
+    <td width="33%" valign="top">
+      <strong>Web でのリアルタイム観測とアーカイブ保護</strong><br>
+      Web 画面から実行中・承認待ち・中断タスクをいつでも確認し、クリックでキャンセルやアイドルハンドルの解放ができます。マスク済みの <code>診断</code> スナップショットも表示します。既定は非破壊のアーカイブ保護で、すべてのセッションファイルを保持し、履歴を誤って削除しません。
+    </td>
+    <td width="33%" valign="top">
+      <strong>1 つのパッケージで両プロファイル</strong><br>
+      DeepSeek Harness <code>&gt;=0.2.2-rc.1 &lt;0.2.3</code> 向けにビルドされ、同一の <code>dist-package/</code> を <code>--profile web</code> と <code>--profile desktop</code> の両方にそのままインストールできます。
+    </td>
+  </tr>
+</table>
 
-## UI プレビュー
+## 実画面とアーキテクチャの流れ
 
-<p align="center">
-  <img src="docs/images/toolbar.png" alt="DeepSeek Harness Web 0.2.2-rc.5 上の Bridge-DSH 右下コントロールパネル" width="100%">
-</p>
-<p align="center"><sub>DeepSeek Harness Web 0.2.2-rc.5 実機画面：状態バッジ、制約チップ、単一モデル／プロバイダー切替、ワークスペース・権限選択、アーカイブ管理。</sub></p>
-
-## 主な特徴
-
-- **モデルとプロバイダーを UI 側でロック**：単一モデルモードではモデルと推論レベルを固定します。プロバイダーモードでも既定ではモデルを固定し、許可スイッチをオンにした場合のみ呼び出し側が変更できます。
-- **権限は新規セッションのみに適用**：新規セッション権限（読み取り専用／ワークスペース書込／フルアクセス／Harness 既定）は新しく作成する `[MCP]` セッションにのみ適用され、再開・継続時は元の権限を維持します。
-- **再起動後もセッションを継続可能**：Harness の再起動や Web UI からの操作後に残ったアイドル状態の `[MCP]` セッションでも、ルートと承認ポリシーが一致すれば `CONFIG_CONFLICT` で弾かず継続できます。
-- **タスク追跡と自己診断**：タスク履歴をローカル（`tasks.json`）に 7 日間保存し、待機中は 30 秒ごとに進捗通知を送信します。読み取り専用診断 `bridge_doctor` と自前ハンドル解放 `release_session` も備えています。
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-settings.png" alt="DeepSeek Harness Web 右下の Bridge-DSH 設定ビュー" width="100%">
+      <br>
+      <b>設定（Settings）</b> — 画面下部の <code>MCP</code> ピルに沿って、単一モデル／プロバイダー、既定ワークスペース、新規セッション権限、可逆なアーカイブ方針をまとめて固定します。
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-tasks.png" alt="DeepSeek Harness Web 右下の Bridge-DSH タスクビュー" width="100%">
+      <br>
+      <b>タスク（Tasks）</b> — 実行中・承認待ち・中断・解放可能なセッション数をリアルタイムに集計し、画面上から実行中タスクのキャンセルとアイドルハンドルの解放ができます。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-doctor.png" alt="DeepSeek Harness Web 右下の Bridge-DSH 診断ビュー" width="100%">
+      <br>
+      <b>診断（Doctor）</b> — ブリッジのスイッチ、ローカルパイプとトークン、ストレージルート、モデルカタログ、サービス依存、キュー保持状態をマスクして表示し、鍵は一切公開しません。
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/architecture.svg" alt="Bridge-DSH の TLS 相互認証パイプ、3 ビューのゲート、再起動引き継ぎの流れ" width="100%">
+      <br>
+      <b>パイプと引き継ぎの流れ</b> — <code>tls-pinned-v3</code> のローカルパイプが 3 ビューのコントロールゲートに直結し、再起動をまたぐセッション引き継ぎ（<code>owned</code> / <code>ledger</code> / <code>disk</code>）とアーカイブ保護を連結します。
+    </td>
+  </tr>
+</table>
 
 ## クイックスタート
 
-必要環境：Node.js **22.19+**、npm、Git、DeepSeek Harness **0.2.2-rc.1 .. 0.2.2-rc.5**。
+必要環境：Node.js **22.19+**、npm、Git、DeepSeek Harness **0.2.2+**（`>=0.2.2-rc.1 <0.2.3`）。
 
 ```sh
 git clone https://github.com/DRAG0NM/Bridge-DSH.git
@@ -47,17 +91,17 @@ npm ci
 npm run build
 ```
 
-利用するプロファイル（`web` または `desktop`）に `dist-package/` を追加します：
+利用するホスト環境に合わせ、同一の `dist-package/` を対応するプロファイルへインストールします：
 
 ```sh
 # Web プロファイル
 dsh plugin --profile web add "/absolute/path/to/Bridge-DSH/dist-package"
 
-# Desktop プロファイル (0.2.2+)
+# Desktop プロファイル（0.2.2+）
 dsh plugin --profile desktop add "/absolute/path/to/Bridge-DSH/dist-package"
 ```
 
-Harness を再起動してから、MCP クライアントに stdio リレーを登録します：
+Harness（`dsh web` またはデスクトップアプリ）を再起動してから、stdio リレーを MCP クライアントへ登録します：
 
 ```sh
 # Claude Code
@@ -67,41 +111,36 @@ claude mcp add --transport stdio --scope user dsh-harness -- node "/absolute/pat
 codex mcp add dsh-harness -- node "/absolute/path/to/Bridge-DSH/dist-package/bin/stdio.mjs"
 ```
 
-Harness 右下の **MCP** ピルを開いて有効化と既定ワークスペースを設定し、クライアントから `harness_status`、`bridge_doctor`、`list_models` を確認してからタスクを送信してください。
+Harness 右下の **MCP** ピルを開いてスイッチがオンであることと既定ワークスペースを確認し、クライアントから `harness_status`、`bridge_doctor`、`list_models` を呼び出して接続を確かめてからタスクを送ってください。
 
 ## 公開される 16 個の MCP ツール
 
-| 分類 | ツール名 | 概要 |
+| 分類 | ツール | 役割 |
 |---|---|---|
-| 診断・参照 | `harness_status`, `bridge_doctor`, `list_models`, `list_workspaces` | 現在の制約設定確認、ストレージ／パイプ／カタログの読み取り専用診断、許可モデル・ワークスペース一覧 |
-| タスク実行 | `run_task`, `start_task`, `wait_task`, `get_task`, `wait_any`, `list_tasks`, `cancel_task` | 同期・バックグラウンド実行、進捗付き待機、いずれかのタスクの完了待ち、`status` フィルタ検索、`settling`／切り詰め情報取得、キャンセル |
-| セッション管理 | `list_sessions`, `release_session`, `get_session_result`, `manage_sessions`, `delete_session` | `owned` / `liveStatus` の確認、自前アイドルハンドルの解放、セッションの最新結果取得、一括アーカイブ／復元（完全削除は常に拒否） |
+| 診断・照会（4） | `harness_status`、`bridge_doctor`、`list_models`、`list_workspaces` | 現在のゲート制約と状態を読み取り、マスク済みのパイプ／ストレージ／モデルカタログ自己診断を実行し、許可されたモデルとワークスペースを一覧表示 |
+| タスク実行（7） | `run_task`、`start_task`、`wait_task`、`get_task`、`wait_any`、`list_tasks`、`cancel_task` | 同期またはバックグラウンドでタスクを起動し、30 秒ごとの進捗付きで待機し、複数 ID のうち最初に終わったタスクを待ち、`status` で絞り込み、`settling` と切り詰め情報を確認し、実行中のタスクをキャンセル |
+| セッション管理（5） | `list_sessions`、`release_session`、`get_session_result`、`manage_sessions`、`delete_session` | `owned` / `liveStatus` の帰属状態を確認し、アイドル状態の自前ハンドルを解放し、セッションごとの直近結果を読み取り、一括アーカイブ／復元（`delete_session` はプレビューのみで、セッションファイルの完全削除を拒否して保護） |
 
-- 1 回の `wait_task` では `timeoutSec` を 300 秒以下にしてください。タイムアウトしてもタスクはキャンセルされないため、同じ `taskId` で再度待機できます。
-- `verbose: false` は簡易ビュー（`taskPreview` と `result.recentTools`）を返し、完全な `task` と `result.toolCalls` は含みません。`run_task`、`wait_task`、`get_task` は完全ビューが既定、`wait_any` と `get_session_result` は簡易ビューが既定です。
-- 1 回のリクエストが `TRANSPORT` で失敗した場合、短い待機後に 1 回だけ自動再試行します。`TRANSPORT` が 2 回続くとタスクは `failed` になります。
-- ツールバー以外のホスト設定（`maxConcurrentTasks`、既定 `2` など）を変更するとプラグインが再読み込みされ、プラグインが保持する実行中タスクはキャンセルされます。他のコンポーネントが所有する接続タスクは detach され `interrupted` になります。活動中のタスクがないときに変更してください。
+<details>
+<summary><b>ツール早見表と動作の仕組み</b></summary>
 
-## 接続と権限の境界
+- **診断・照会**：`harness_status` はスイッチ状態、モデル／プロバイダーロック、承認と権限のプリセット、自動アーカイブ、起動時やストレージの異常を返します。`bridge_doctor` はストレージルート、パイプとエンドポイント、トークンの可読性、セッション台帳、モデルカタログ、サービス依存、削除待ちの履歴を読み取り専用で自己診断します（秘密情報は出力しません）。`list_models` は現在のロック範囲で利用できるモデルを、`list_workspaces` は利用できるワークスペースを列挙して既定を明示します。
+- **タスク実行と簡易ビュー**：`run_task` は終了状態までブロックし、`start_task` はすぐに返ります。`wait_task` の `timeoutSec` は 1 回あたり `300` 秒以下を推奨します（タイムアウトしてもタスクはキャンセルされず、実行中なら `nextAction: "wait_task"` が付きます）。`wait_any` は `taskIds[]` のいずれかが終わるまで待ち、残りは実行を続けます。`get_task` はブロックせず現在のスナップショットを読み、`list_tasks` は `activeOnly` / `status[]` / `limit` と `settling` に対応し、`cancel_task` はキャンセルを要求します。`verbose: false` を渡すと、完全な本文とツール呼び出しの代わりに `taskPreview` と `result.recentTools` が返ります（`run_task`、`wait_task`、`get_task` は既定 `true`、`wait_any` と `get_session_result` は既定 `false`）。
+- **セッションのライフサイクル**：`list_sessions` はワークスペースごとに `owned`、`live`、`liveStatus` を表示します。`release_session` はアイドル状態の自前 live ハンドルを解放し、ファイルと台帳は保持します。`get_session_result` はセッションの直近結果または `disk-only` 状態を読み取り専用で返します。`manage_sessions` はプレビュー後に一括アーカイブと復元を実行し、`delete_session` は既定でアーカイブ保護を行い、完全削除の要求はすべて安全に拒否します（`PERMANENT_DELETE_UNSUPPORTED`）。
+- **トランスポートのリトライと 2 層承認**：1 回のリクエストが `TRANSPORT` の一時的失敗で終わると、短いバックオフ後に自動で 1 回だけ再試行します（`transportRetries: 1`）。2 回連続で失敗した場合のみ `failed` と判定します。クライアント側の MCP ツール許可と Harness 内部のツール／サンドボックス承認は独立した層であり、ツールバーやセッションで設定した権限境界を迂回することはありません。ツールバー以外でホスト設定（`maxConcurrentTasks`、既定 `2` など）を変更するとプラグインが再読み込みされ、保持中のタスクはキャンセルされます（自前でないタスクは `interrupted` として detach）。アクティブなタスクがないときに変更してください。
 
-1. MCP クライアントは stdio 経由で `dist-package/bin/stdio.mjs` を起動します。
-2. リレーは `$DSH_HOME/harness-mcp-token.txt` から相互認証鍵を導出し、ローカル名前付きパイプ（Windows）または Unix ソケット上で TLS 1.3 接続を確立します（`tls-pinned-v3`。任意 HTTP は既定で無効）。
-3. **クライアント側で MCP ツール呼び出しを許可しても、Harness 内の危険操作をバイパスするわけではありません**：MCP 許可と Harness 内部のサンドボックス／人間による承認は独立した 2 層です。
-
-## 検証状況
-
-- **オフライン検証（`npm run check`）**：`0.2.2-rc.1` 依存環境で全項目通過（型チェック、ビルド、6 つのテストスイート、`verify-dist.mjs`）。CI は Ubuntu と Windows（Node 22）で実行されます。
-- **隔離 `0.2.2-rc.5` Web 実機**：`dsh plugin --profile web add`、起動、TLS パイプ接続、16 ツール登録、`harness_status` / `bridge_doctor` / `list_models` / `list_workspaces`、実ブラウザ上での `shell.overlay` ツールバー描画と操作を確認済みです。
-- **未検証項目**：実認証情報を用いたモデル／ツール往復、サイドバーのセッション `…` メニュー操作、`0.2.2+` Desktop 実機バイナリ、macOS/Linux 実機。詳細は [docs/development-plan.md](docs/development-plan.md) を参照してください。
+</details>
 
 ## ドキュメント
 
-- [Installation & setup (EN)](docs/installation.md) · [安装与客户端接入 (简体中文)](docs/installation.zh-CN.md)
-- [Configuration & permissions (EN)](docs/configuration.md) · [配置与权限边界 (简体中文)](docs/configuration.zh-CN.md)
-- [Tool reference & recovery (EN)](docs/usage.md) · [工具参考与恢复 (简体中文)](docs/usage.zh-CN.md)
-- [Troubleshooting (EN)](docs/troubleshooting.md) · [故障排查 (简体中文)](docs/troubleshooting.zh-CN.md)
-- [設計仕様 (简体中文)](docs/design.md) · [開発計画・互換性マトリクス (简体中文)](docs/development-plan.md)
-- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+- [Installation & setup (EN)](docs/installation.md) · [インストールとクライアント接続 (简中)](docs/installation.zh-CN.md)
+- [Configuration & permissions (EN)](docs/configuration.md) · [設定・モデルロックと権限境界 (简中)](docs/configuration.zh-CN.md)
+- [Tool reference & recovery (EN)](docs/usage.md) · [ツールリファレンスと復旧 (简中)](docs/usage.zh-CN.md)
+- [Troubleshooting (EN)](docs/troubleshooting.md) · [トラブルシューティングと保守境界 (简中)](docs/troubleshooting.zh-CN.md)
+- [アーキテクチャ設計 (简中)](docs/design.md) · [開発計画と互換性マトリクス (简中)](docs/development-plan.md)
+- [Contributing (EN)](CONTRIBUTING.md) · [コントリビューションガイド (简中)](CONTRIBUTING.zh-CN.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+0.2.x デスクトップ版の初期検証記録は中国語の原文のまま残しています：[信頼性の変更](docs/audit-2026-10-17.md)、[デスクトップ接続の検証](docs/desktop-2026-10-18.md)、[新規セッション権限の検証](docs/ui-permissions-2026-10-18.md)、[0.2.4 の保守メモ](docs/recheck-0.2.4.md)。
 
 ## ライセンス
 

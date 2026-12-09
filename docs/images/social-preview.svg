@@ -42,7 +42,7 @@
 
     <rect x="404" y="60" width="296" height="98" rx="16" fill="#4D6BFE" fill-opacity="0.08" stroke="#4D6BFE" stroke-width="2"/>
     <text x="552" y="102" text-anchor="middle" fill="#4D6BFE" font-size="21" font-weight="700" font-family="-apple-system, Segoe UI, sans-serif">Bridge-DSH Gate</text>
-    <text x="552" y="132" text-anchor="middle" fill="#475569" font-size="15" font-family="ui-monospace, monospace">tls-pinned-v3 · 14 Tools</text>
+    <text x="552" y="132" text-anchor="middle" fill="#475569" font-size="15" font-family="ui-monospace, monospace">tls-pinned-v3 · 16 Tools</text>
 
     <rect x="768" y="68" width="300" height="82" rx="14" fill="#F7F9FC" stroke="#0F172A" stroke-opacity="0.1"/>
     <circle cx="794" cy="96" r="6" fill="#16A34A"/>

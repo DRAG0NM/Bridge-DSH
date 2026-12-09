@@ -112,21 +112,31 @@ rc.5 兼容（只读）结论：
 - Wave 5B（单人执行）：`tests/smoke.mjs` 工具数断言更新为 16 并校验 `wait_any`、`get_session_result`；`tests/regression.mjs` 新增 9 例，覆盖 `wait_any` 先完成即返回与超时不取消、未知 `taskId`、`verbose` 默认值与精简字段、`wait_task` 的 `nextAction`、`get_session_result` 的终态／live／仅磁盘／未知会话、`TRANSPORT` 重试 1 次与连续两次失败、退避期间取消不重发；6 份 README、`docs/usage*.md`、`docs/configuration*.md`、`docs/design.md` 同步 16 工具与上述行为。
 - 验证：`npm run check` 退出码 0（smoke 34、units 10、regression 59、pipe-security 8、recheck 16、maintenance 20、`verify-dist` 通过）。`0.2.2-rc.5` 真机未重跑 16 工具，Wave 2A 的 14 工具实测记录保留。
 
+### Wave 6：工具栏「任务 / 诊断」三视图、mailbox 控制与门面重构（本次）
+
+- Wave 6B/6C（后端 mailbox 与前端三视图）：
+  - `src/index.ts` 的工具栏设置信箱新增 `inspect-status`、`cancel-task`、`release-session` 三个受控动作：聚合活跃/待审批/排队/中断/失败任务计数、带脱敏路径与密钥掩码的 `doctor` 快照，以及 `ownedSessions` 列表与释放/取消动作。
+  - 前端新增 [`src/client/tasks-panel.tsx`](../src/client/tasks-panel.tsx) 与 [`src/client/doctor-panel.tsx`](../src/client/doctor-panel.tsx)，配合 [`src/client/index.tsx`](../src/client/index.tsx) 与 [`src/client/style.ts`](../src/client/style.ts) 把右下角控制面板扩展为「设置 / 任务 / 诊断」三标签视图；底部状态胶囊按待审批、活跃任务或自检状态联动展示徽标，并在面板展开或任务活跃时按需轮询。
+  - 新增 [`tests/toolbar-inspect.mjs`](../tests/toolbar-inspect.mjs) 并接入 `npm test`（`npm run check` 全绿，覆盖 `inspect-status` 限界过滤、取消收敛 `settling`、`release-session` 四态与 `doctor` 路径/密钥脱敏）。
+  - 隔离 `0.2.2-rc.5` Web 真机验证通过：16 个 MCP 工具全量注册与调用核验通过，真实浏览器中「设置 / 任务 / 诊断」三视图交互零界面报错、零溢出，实机图见 [`docs/images/toolbar-settings.png`](images/toolbar-settings.png)、[`docs/images/toolbar-tasks.png`](images/toolbar-tasks.png)、[`docs/images/toolbar-doctor.png`](images/toolbar-doctor.png)（并同步更新 [`docs/images/toolbar.png`](images/toolbar.png)）。
+- Wave 6 Step 4A（首页视觉与信息架构重构）：
+  - 重设计英文与简体中文首页（[`README.md`](../README.md)、[`README.zh-CN.md`](../README.zh-CN.md)）：痛点开场 + 3×2 核心能力矩阵 + 2×2 实景特写与 [`docs/images/architecture.svg`](images/architecture.svg) 架构流转图 + 16 工具三组精简概览与 `<details>` 折叠速查；把未覆盖项清单与边界沉入本文件与 [`docs/design.md`](design.md) / [`docs/troubleshooting.md`](troubleshooting.md)。
+
 ---
 
 ## 3. 兼容矩阵
 
 | 项目 | 0.2.2-rc.1 | 0.2.2-rc.5 | 说明 |
 | --- | --- | --- | --- |
-| 离线全套（本仓库） | ✅ 实测 | —（离线依赖固定 rc.1） | `npm run check` |
-| 隔离安装 + 启动 + 管道 + MCP + Web 资产 | — | ✅ 实测 | 临时 `DSH_HOME`，无凭证 |
+| 离线全套（本仓库） | ✅ 实测 | —（离线依赖固定 rc.1） | `npm run check`（含 `toolbar-inspect.mjs` 与 `verify-dist.mjs`） |
+| 隔离安装 + 启动 + 管道 + 16 MCP 工具 + Web 资产 | — | ✅ 实测 | 临时 `DSH_HOME`，无凭证 |
 | `engines.dsh` 精确匹配 | ✅ | ❌ | 精确 pin 会被 rc.5 拒绝 |
 | `engines.dsh >=0.2.2-rc.1 <0.2.3` | ✅ | ✅ | 当前声明 |
 | `dsh-agent` 导出 | ✅ | ✅（少 `roots/isOwnedBy`） | 插件未用被移除方法 |
 | `dsh-user-approval` / `dsh-permission-presets` | ✅ | ✅ 同 d.ts/inject/方法 | — |
 | `shell.overlay` / `sidebar.workspaces.session.menu.item` | ✅ | ✅ 声明一致 | — |
 | Agent/权限/审批行为 | ✅ 离线 | ✅ 加载/自检；真实回合未测 | 见未覆盖项 |
-| Style A 工具栏真实浏览器渲染与交互 | — | ✅ 实测（`shell.overlay` 浮窗、弹窗、切换无报错；实机图 `docs/images/toolbar.png`） | 侧边栏会话菜单与真实模型回合未测 |
+| Style A 三视图工具栏真实浏览器渲染与交互 | — | ✅ 实测（`设置 / 任务 / 诊断` 与 `MCP` 胶囊零报错、零溢出；实机图 `toolbar-{settings,tasks,doctor}.png`） | 侧边栏会话菜单与真实模型回合未测 |
 | 带真实模型凭证的完整回合 | — | ❌ 未测 | 隔离环境无凭证 |
 | `0.2.2+` Desktop 二进制（同一 `dist-package/`） | — | — | **未实跑**；与 Web 共享前端与核心契约 |
 | macOS / Linux 真机 | — | — | 未测；CI 覆盖 Unix socket 的离线路径 |
@@ -137,7 +147,7 @@ rc.5 兼容（只读）结论：
 ## 4. 未覆盖项（诚实清单）
 
 1. **真实模型回合**：隔离 `DSH_HOME` 没有 provider 凭证，`run_task` 只验证到快速 `CONFIG_CONFLICT`，没有验证一次真实模型调用、工具执行和审批回合。
-2. **浏览器 UI（已实测部分与剩余边界）**：在隔离 `DSH_HOME` 的 `dsh 0.2.2-rc.5` 页面中，已用真实浏览器验证右下角 `MCP` 胶囊、`DeepSeek Harness MCP` 弹窗、`单模型`/`供应商` 标签、`默认工作区`/`新建 MCP 会话权限` 下拉、`会话归档` 展开与开关切换均正常渲染并写回（无 `.dmb-error`）；侧边栏会话“…”禁用菜单项与真实浏览器控制台日志监听未单独覆盖。
+2. **浏览器 UI（已实测部分与剩余边界）**：在隔离 `DSH_HOME` 的 `dsh 0.2.2-rc.5` 页面中，已用真实浏览器验证右下角 `MCP` 胶囊、`DeepSeek Harness MCP` 弹窗、「设置 / 任务 / 诊断」三视图切换、`单模型`/`供应商` 标签、`默认工作区`/`新建 MCP 会话权限` 下拉、`会话归档` 展开与开关切换均正常渲染并写回（零报错、零溢出）；侧边栏会话“…”禁用菜单项与真实浏览器控制台日志监听未单独覆盖。
 3. **跨平台真机**：只在 Windows 上做了安装/启动；macOS/Linux 的真实 Harness 宿主未验证。CI 的 Ubuntu 任务只跑离线测试（含 Unix socket 传输），不等于真机集成。
 4. **桌面版**：`0.2.2+` Desktop 二进制未在本机安装/运行；本仓库只在 `0.2.2-rc.5` Web 上完成安装、管道、MCP 与浏览器工具栏验证。Desktop 与 Web 共享前端和核心接口契约，但这不等于桌面端已实测。旧 `0.2.1-rc.2` desktop 的主流程（托盘、desktop profile、Electron 存储）也未在本版重新验证；`test:official-storage` 仍只面向旧 desktop 二进制，且不在 `npm test`/`check` 中。
 5. **跨进程空闲判定与永久删除**：明确不支持；归档是唯一维护动作。

@@ -14,31 +14,75 @@
   <img alt="Licence" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
-Bridge-DSH connecte les agents DeepSeek Harness à Claude Code, Codex et d'autres clients MCP via un tube local authentifié par TLS, avec une barre de contrôle intégrée en bas à droite de Harness pour verrouiller le fournisseur, le modèle, l'espace de travail et les permissions des nouvelles sessions.
+Déléguer du travail de code depuis Claude Code ou Codex vers un runtime d'agent externe tourne vite court : le client change silencieusement de modèle ou de répertoire en cours d'exécution, une tâche longue se bloque sur une approbation invisible ou perd sa progression lors d'une coupure de transport, et un rechargement de l'hôte transforme les sessions actives en `CONFIG_CONFLICT`.
 
-Conçu pour DeepSeek Harness **0.2.2+** (`engines.dsh >=0.2.2-rc.1 <0.2.3`), il fournit un seul paquet compatible avec les profils `web` et `desktop`.
-
-> Projet tiers non affilié à DeepSeek, Anthropic ou OpenAI. Les interfaces de Harness évoluant encore, vérifiez les notes de compatibilité avant toute mise à jour.
-
-> **Archivage uniquement :** la suppression définitive est désactivée partout dans le plugin. `autoCleanupDays` archive uniquement les sessions `[MCP]` inactives via l'option sans arrêt officielle et conserve tous les fichiers ainsi que les anciens journaux en attente.
-
-## Aperçu
-
-<p align="center">
-  <img src="docs/images/toolbar.png" alt="Panneau de contrôle Bridge-DSH en bas à droite dans DeepSeek Harness Web" width="100%">
-</p>
-<p align="center"><sub>Capture réelle dans DeepSeek Harness Web 0.2.2-rc.5 : badge d'état, contraintes actives, sélecteurs modèle/fournisseur, espace de travail, permissions et archivage.</sub></p>
+**Bridge-DSH** intègre un panneau de contrôle natif en bas à droite de DeepSeek Harness (Réglages, Tâches, Diagnostic) et l'expose via un tube TLS 1.3 à authentification mutuelle (`tls-pinned-v3`). Le routage des modèles, l'espace de travail par défaut et les permissions des nouvelles sessions se verrouillent à un seul endroit ; l'interface web permet de suivre la file, les approbations et les autodiagnostics en direct, d'annuler une tâche, de libérer un handle inactif et de reprendre une session après redémarrage — le tout depuis un unique `dist-package/` pour les profils `web` et `desktop` (`0.2.2+`).
 
 ## Points clés
 
-- **Modèle et fournisseur verrouillés dans l'interface :** en mode modèle unique, le modèle et l'effort de raisonnement sont fixes ; en mode fournisseur, ils restent verrouillés par défaut sauf si vous activez explicitement les surcharges.
-- **Permissions isolées aux nouvelles sessions :** les préréglages (`read-only`, `workspace-write`, `danger-full-access` ou défaut Harness) ne s'appliquent qu'aux nouvelles sessions `[MCP]` ; la reprise conserve les permissions existantes et les approbations restent ponctuelles.
-- **Reprise après redémarrage :** les sessions `[MCP]` inactives rechargées par Harness ou ouvertes dans l'interface Web peuvent être poursuivies lorsque la route et la politique d'approbation concordent, au lieu d'échouer systématiquement avec `CONFIG_CONFLICT`.
-- **Suivi et diagnostic :** persistance locale des tâches pendant 7 jours (`tasks.json`), notifications de progression toutes les 30 s, diagnostic en lecture seule `bridge_doctor` et libération des handles inactifs via `release_session`.
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>Porte de contrôle en bas à droite</strong><br>
+      Le mode modèle unique verrouille le modèle et l'effort de raisonnement ; le mode fournisseur autorise le choix du modèle au sein d'un même fournisseur. Les préréglages de permissions (lecture seule, écriture dans l'espace de travail, accès complet ou défaut) ne s'appliquent qu'aux nouvelles sessions <code>[MCP]</code>.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Tube TLS à authentification mutuelle</strong><br>
+      <code>bin/stdio.mjs</code> communique via un tube nommé Windows ou une socket Unix locale, avec des clés dérivées de <code>$DSH_HOME/harness-mcp-token.txt</code> et épinglées des deux côtés (<code>tls-pinned-v3</code>). Le transport HTTP optionnel est désactivé par défaut.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Reprise après redémarrage et nouvel essai</strong><br>
+      Les sessions <code>[MCP]</code> inactives rechargées après un redémarrage reprennent proprement lorsque la route et la politique d'approbation concordent. Un échec <code>TRANSPORT</code> isolé est retenté une fois automatiquement, et <code>tasks.json</code> est conservé 7 jours.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>Planification légère et <code>wait_any</code></strong><br>
+      Lancez des exécutions concurrentes avec <code>start_task</code>, récupérez la première terminée via <code>wait_any</code>, lisez le résultat avec <code>get_session_result</code> et allégez les charges utiles grâce à la vue compacte <code>verbose: false</code>.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Tâches et diagnostic en direct, archivage protégé</strong><br>
+      Suivez en temps réel les tâches actives, en attente d'approbation ou interrompues, annulez une exécution ou libérez un handle inactif depuis l'interface, et lancez un autodiagnostic <code>Doctor</code> expurgé. La protection non destructive conserve tous les fichiers de session.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Un seul paquet, deux profils</strong><br>
+      Conçu pour DeepSeek Harness <code>&gt;=0.2.2-rc.1 &lt;0.2.3</code>, le même <code>dist-package/</code> compilé s'installe directement dans <code>--profile web</code> comme dans <code>--profile desktop</code>.
+    </td>
+  </tr>
+</table>
+
+## Dans Harness : barre d'outils et architecture
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-settings.png" alt="Vue Réglages de Bridge-DSH dans DeepSeek Harness Web" width="100%">
+      <br>
+      <b>Réglages</b> — Au-dessus de la pastille <code>MCP</code>, verrouillez le modèle ou les surcharges de fournisseur, l'espace de travail par défaut, les permissions des nouvelles sessions et l'archivage réversible.
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-tasks.png" alt="Vue Tâches de Bridge-DSH dans DeepSeek Harness Web" width="100%">
+      <br>
+      <b>Tâches</b> — Compteurs en direct des sessions actives, en attente d'approbation, interrompues et libérables, avec annulation et libération d'un handle inactif en un clic.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-doctor.png" alt="Vue Diagnostic de Bridge-DSH dans DeepSeek Harness Web" width="100%">
+      <br>
+      <b>Diagnostic</b> — Instantané de santé expurgé couvrant l'interrupteur du pont, le tube local et le jeton, la racine de stockage, le catalogue de modèles et l'état de conservation de la file.
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/architecture.svg" alt="Tube TLS épinglé, porte de contrôle et reprise après redémarrage de Bridge-DSH" width="100%">
+      <br>
+      <b>Architecture et reprise</b> — Un relais local <code>tls-pinned-v3</code> épinglé des deux côtés alimente la porte de contrôle à trois onglets, avec reprise des sessions au redémarrage et protection par archivage uniquement.
+    </td>
+  </tr>
+</table>
 
 ## Démarrage rapide
 
-Prérequis : Node.js **22.19+**, npm, Git et DeepSeek Harness **0.2.2-rc.1 .. 0.2.2-rc.5**.
+Prérequis : Node.js **22.19+**, npm, Git et DeepSeek Harness **0.2.2+** (`>=0.2.2-rc.1 <0.2.3`).
 
 ```sh
 git clone https://github.com/DRAG0NM/Bridge-DSH.git
@@ -47,7 +91,7 @@ npm ci
 npm run build
 ```
 
-Installez `dist-package/` dans le profil utilisé (`web` ou `desktop`) :
+Installez `dist-package/` dans le profil Harness que vous utilisez (`web` ou `desktop`) :
 
 ```sh
 # Profil Web
@@ -57,7 +101,7 @@ dsh plugin --profile web add "/chemin/absolu/Bridge-DSH/dist-package"
 dsh plugin --profile desktop add "/chemin/absolu/Bridge-DSH/dist-package"
 ```
 
-Redémarrez Harness, puis enregistrez le relais stdio dans votre client MCP :
+Redémarrez Harness (`dsh web` ou l'application de bureau), puis enregistrez le relais stdio dans votre client MCP :
 
 ```sh
 # Claude Code
@@ -67,42 +111,37 @@ claude mcp add --transport stdio --scope user dsh-harness -- node "/chemin/absol
 codex mcp add dsh-harness -- node "/chemin/absolu/Bridge-DSH/dist-package/bin/stdio.mjs"
 ```
 
-Ouvrez la pilule **MCP** en bas à droite de Harness, activez-la, choisissez un espace de travail par défaut, puis testez `harness_status`, `bridge_doctor` et `list_models` depuis votre client.
+Ouvrez la pastille **MCP** en bas à droite de Harness, vérifiez que l'interrupteur est actif, choisissez un espace de travail par défaut, puis appelez d'abord `harness_status`, `bridge_doctor` et `list_models` pour confirmer la connexion avant de lancer des tâches.
 
 ## Les 16 outils MCP exposés
 
-| Catégorie | Outils | Rôle |
+| Groupe | Outils | Rôle |
 |---|---|---|
-| Diagnostic & découverte | `harness_status`, `bridge_doctor`, `list_models`, `list_workspaces` | Inspecter la configuration, exécuter un bilan de santé en lecture seule, lister modèles et espaces autorisés |
-| Exécution de tâches | `run_task`, `start_task`, `wait_task`, `get_task`, `wait_any`, `list_tasks`, `cancel_task` | Lancer des tâches synchrones ou en arrière-plan, attendre avec progression, attendre la première tâche terminée, filtrer par `status`, observer `settling` et la troncature, annuler |
-| Cycle de session | `list_sessions`, `release_session`, `get_session_result`, `manage_sessions`, `delete_session` | Lire `owned` / `liveStatus`, libérer un handle inactif détenu par le pont, lire le dernier résultat d'une session, archiver/désarchiver par lot (la suppression définitive refuse toujours) |
+| Diagnostic et découverte (4) | `harness_status`, `bridge_doctor`, `list_models`, `list_workspaces` | Lire les verrous et l'état du pont, exécuter un autodiagnostic expurgé du tube, du stockage et du catalogue, lister les modèles et espaces de travail autorisés |
+| Exécution de tâches (7) | `run_task`, `start_task`, `wait_task`, `get_task`, `wait_any`, `list_tasks`, `cancel_task` | Lancer une tâche en synchrone ou en arrière-plan, attendre avec une progression toutes les 30 s, récupérer la première tâche terminée parmi plusieurs identifiants, filtrer par `status`, observer `settling` et la troncature, annuler une exécution active |
+| Cycle de vie des sessions (5) | `list_sessions`, `release_session`, `get_session_result`, `manage_sessions`, `delete_session` | Lire les indicateurs `owned` / `liveStatus`, libérer un handle inactif détenu par le pont, obtenir le dernier résultat d'une session, archiver ou désarchiver par lot (`delete_session` prévisualise et protège les fichiers en refusant toute suppression définitive) |
 
-- Un appel `wait_task` doit utiliser un `timeoutSec` d'au plus 300 secondes ; un dépassement n'annule pas la tâche, réattendez avec le même `taskId`.
-- `verbose: false` renvoie la vue compacte (`taskPreview` et `result.recentTools`) sans le `task` complet ni `result.toolCalls`. `run_task`, `wait_task` et `get_task` renvoient la vue complète par défaut ; `wait_any` et `get_session_result` la vue compacte.
-- Une requête qui échoue avec `TRANSPORT` est retentée une fois après une courte pause ; deux échecs `TRANSPORT` consécutifs terminent la tâche en `failed`.
-- Modifier un réglage hôte hors barre d'outils (par exemple `maxConcurrentTasks`, par défaut `2`) recharge le plugin et annule les tâches qu'il détient ; le travail rattaché détenu par un autre composant est détaché en tant que `interrupted`. Modifiez ces réglages sans tâche active.
+<details>
+<summary><b>Référence des outils et comportement à l'exécution</b></summary>
 
-## Connexion et séparation des permissions
+- **Diagnostic et découverte :** `harness_status` renvoie l'état de l'interrupteur, le mode modèle/fournisseur, les réglages d'approbation et de permission, la configuration d'archivage et les erreurs de démarrage ou de stockage. `bridge_doctor` effectue des contrôles en lecture seule sur la racine de stockage, le tube, le point de terminaison et le jeton, les sessions, les modèles, les services et les enregistrements en attente de suppression, sans jamais afficher de secret. `list_models` liste les fournisseurs et modèles autorisés sous le verrou actif ; `list_workspaces` liste les espaces de travail Harness et signale celui par défaut.
+- **Exécution de tâches et vues compactes :** `run_task` bloque jusqu'à la fin, `start_task` rend la main immédiatement. `wait_task` accepte `timeoutSec` (maximum conseillé `300` ; un dépassement n'annule jamais la tâche et renvoie `nextAction: "wait_task"` tant qu'elle est active). `wait_any` revient dès que l'un des `taskIds[]` se termine, les autres continuant. `get_task` lit l'état courant sans bloquer, `list_tasks` filtre par `activeOnly` / `status[]` / `limit` et expose `settling`, `cancel_task` demande l'annulation. Avec `verbose: false`, la réponse contient `taskPreview` et `result.recentTools` au lieu de `task` et `result.toolCalls` complets (`run_task`, `wait_task` et `get_task` valent `true` par défaut ; `wait_any` et `get_session_result` valent `false`).
+- **Cycle de vie des sessions :** `list_sessions` indique `owned`, `live` et `liveStatus` par espace de travail. `release_session` libère un handle inactif détenu par le pont et laisse les fichiers de session intacts. `get_session_result` renvoie le dernier résumé de tâche, l'état en direct ou le statut `disk-only`. `manage_sessions` prévisualise puis exécute des archivages et désarchivages réversibles ; `delete_session` protège les fichiers de session et refuse toujours la suppression définitive (`PERMANENT_DELETE_UNSUPPORTED`).
+- **Transport et couches d'approbation :** un échec `TRANSPORT` unique est retenté une fois automatiquement après un court délai (`transportRetries: 1`) ; deux échecs consécutifs marquent la tâche `failed`. L'approbation des outils MCP côté client et l'approbation d'exécution Harness restent deux couches distinctes : autoriser `run_task` ne contourne jamais le bac à sable ni les validations Harness. Modifier un réglage hôte hors barre d'outils (par exemple `maxConcurrentTasks`, `2` par défaut) recharge le plugin et annule les tâches qu'il détient tout en détachant le travail non détenu en `interrupted`.
 
-1. Le client MCP lance `dist-package/bin/stdio.mjs` via stdio.
-2. Le relais s'authentifie auprès du plugin hôte sur un tube nommé Windows ou une socket Unix locale à l'aide de clés TLS 1.3 dérivées de `$DSH_HOME/harness-mcp-token.txt` (`tls-pinned-v3` ; HTTP optionnel désactivé par défaut).
-3. L'autorisation d'appeler un outil MCP côté client et l'approbation d'exécution dans Harness restent deux couches distinctes : autoriser `run_task` ne contourne ni le bac à sable ni les validations Harness dans la session déléguée.
-
-## État des vérifications
-
-- **Porte hors ligne (`npm run check`) :** verte sur `0.2.2-rc.1` (TypeScript, build, 6 suites de tests et `scripts/verify-dist.mjs`). Exécutée en CI sur `ubuntu-latest` et `windows-latest` (Node 22).
-- **Hôte Web isolé `0.2.2-rc.5` :** installation `dsh plugin --profile web add`, démarrage, relais TLS, 16 outils MCP, `harness_status` / `bridge_doctor` / `list_models` / `list_workspaces`, chargement client Web et interaction réelle avec le panneau `shell.overlay` vérifiés sans erreur.
-- **Non couvert localement :** tour complet avec identifiants fournisseur réels, clic sur le menu contextuel `…` d'une session dans la barre latérale, binaire Desktop `0.2.2+` et hôtes macOS/Linux réels. Voir [docs/development-plan.md](docs/development-plan.md).
+</details>
 
 ## Documentation
 
-- [Installation & setup (EN)](docs/installation.md) · [安装与客户端接入 (简体中文)](docs/installation.zh-CN.md)
-- [Configuration & permissions (EN)](docs/configuration.md) · [配置与权限边界 (简体中文)](docs/configuration.zh-CN.md)
-- [Tool reference & recovery (EN)](docs/usage.md) · [工具参考与恢复 (简体中文)](docs/usage.zh-CN.md)
-- [Troubleshooting (EN)](docs/troubleshooting.md) · [故障排查 (简体中文)](docs/troubleshooting.zh-CN.md)
-- [Architecture & conception (简体中文)](docs/design.md) · [Plan & matrice de compatibilité (简体中文)](docs/development-plan.md)
-- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+- [Installation et configuration du client (EN)](docs/installation.md) · [安装与客户端接入 (简中)](docs/installation.zh-CN.md)
+- [Configuration, verrouillage des modèles et permissions (EN)](docs/configuration.md) · [配置与权限边界 (简中)](docs/configuration.zh-CN.md)
+- [Référence des outils, propriété des sessions et récupération (EN)](docs/usage.md) · [工具参考与恢复 (简中)](docs/usage.zh-CN.md)
+- [Dépannage et limites de maintenance (EN)](docs/troubleshooting.md) · [故障排查 (简中)](docs/troubleshooting.zh-CN.md)
+- [Architecture et conception (简中)](docs/design.md) · [Plan de développement et matrice de compatibilité (简中)](docs/development-plan.md)
+- [Contributing (EN)](CONTRIBUTING.md) · [Guide de contribution (简中)](CONTRIBUTING.zh-CN.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+Les archives de validation de la base bureau 0.2.x restent en chinois : [audit-2026-10-17](docs/audit-2026-10-17.md), [desktop-2026-10-18](docs/desktop-2026-10-18.md), [ui-permissions-2026-10-18](docs/ui-permissions-2026-10-18.md) et [recheck-0.2.4](docs/recheck-0.2.4.md).
 
 ## Licence
 
-[MIT](LICENSE). Voir [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) pour les licences tierces et dépendances.
+[MIT](LICENSE). Voir [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) pour les licences tierces et des dépendances embarquées.

@@ -14,31 +14,75 @@
   <img alt="License" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
 </p>
 
-Bridge-DSH 把 DeepSeek Harness 智能体通过本地 TLS 双向认证管道接给 Claude Code、Codex 等 MCP 客户端，并在 Harness 右下角放了一个控制浮窗，用来锁定供应商、模型、默认工作区和新会话权限。
+把代码任务从 Claude Code 或 Codex 委派给外部智能体时，最头疼的是三件事：上游客户端私自切模型或换目录跑偏、长任务跑一半遇到隐形审批卡死或瞬断丢进度、Harness 重启重载后原有会话接不回来直接报错。
 
-面向 DeepSeek Harness **0.2.2+**（`engines.dsh >=0.2.2-rc.1 <0.2.3`），同一份构建产物同时适配 `web` 与 `desktop` 两个 profile。
+**Bridge-DSH** 在 DeepSeek Harness 右下角直接嵌了一套原生控制面板（设置、任务、诊断），并通过本地双向认证的 TLS 1.3 管道（`tls-pinned-v3`）对外暴露服务。模型路线、工作区和新建权限全部锁在控制面入口，网页端实时可观测队列、审批状态与自检结果，并支持单键取消、释放空闲句柄及跨重启续跑——同一份 `dist-package/` 产物同时适配 `web` 与 `desktop` 双端（`0.2.2+`）。
 
-> 第三方非官方项目，与 DeepSeek、Anthropic、OpenAI 无隶属关系。Harness 插件接口仍在预览迭代中，升级前请核对兼容范围。
+## 核心能力矩阵
 
-> **自动维护仅归档：** 插件里所有永久删除入口均保持关闭。`autoCleanupDays` 只会用官方非停止选项归档符合条件的老 `[MCP]` 会话，原有文件、日志与待删除历史记录全部原样保留。详见[维护边界](docs/troubleshooting.zh-CN.md#清理限制与待删除队列)。
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>右下角控制门禁</strong><br>
+      单模型模式锁定模型与推理等级，供应商模式可按需放开同供应商选模。新建权限预设（只读、工作区访问、完全权限或默认）仅作用于新建的 <code>[MCP]</code> 会话。
+    </td>
+    <td width="33%" valign="top">
+      <strong>TLS 双向认证管道</strong><br>
+      <code>bin/stdio.mjs</code> 通过本地命名管道或 Unix socket 通信，由 <code>$DSH_HOME/harness-mcp-token.txt</code> 派生双方公钥 pin（<code>tls-pinned-v3</code>），可选 HTTP 默认关闭。
+    </td>
+    <td width="33%" valign="top">
+      <strong>断线可续与瞬断重试</strong><br>
+      Harness 重启或重载后，路由与审批策略一致的空闲 <code>[MCP]</code> 会话可直接接回续跑。单次 <code>TRANSPORT</code> 瞬断自动退避重试 1 次，任务索引本地持久化保留 7 天。
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>精简调度与多任务 <code>wait_any</code></strong><br>
+      用 <code>start_task</code> 并发派活、<code>wait_any</code> 等待任一任务先完成、<code>get_session_result</code> 读取最近产出；支持 <code>verbose: false</code> 精简返回，减少主智能体上下文开销。
+    </td>
+    <td width="33%" valign="top">
+      <strong>网页实时可观测与归档保护</strong><br>
+      网页端随时查看活跃／待审批／中断任务、点按取消或释放空闲句柄，并查看脱敏 <code>诊断</code> 快照。默认非破坏性归档保护，保留全部会话文件，绝不误删历史。
+    </td>
+    <td width="33%" valign="top">
+      <strong>单包双端适配</strong><br>
+      面向 DeepSeek Harness <code>&gt;=0.2.2-rc.1 &lt;0.2.3</code> 构建，同一份 <code>dist-package/</code> 可直接装入 <code>--profile web</code> 与 <code>--profile desktop</code>。
+    </td>
+  </tr>
+</table>
 
-## 界面实拍
+## 实景界面与架构流转
 
-<p align="center">
-  <img src="docs/images/toolbar.png" alt="DeepSeek Harness Web 0.2.2-rc.5 中的 Bridge-DSH 右下角控制浮窗" width="100%">
-</p>
-<p align="center"><sub>DeepSeek Harness Web 0.2.2-rc.5 实机截图：顶部状态与约束徽章、单模型／供应商切换、工作区与新会话权限选择，以及折叠归档区。</sub></p>
-
-## 为什么把控制面留在 Harness 里
-
-- **模型和供应商由你锁死**：单模型模式下连同推理等级一起锁定；供应商模式下默认也锁模型和等级，只有在工具栏主动打开开关后，调用方才能在同一供应商内选择模型。
-- **权限只管新建，不乱改老会话**：新会话权限预设（只读、工作区访问、完全权限或跟随 Harness 默认）只作用于新建的 `[MCP]` 会话；续聊和恢复保留会话原本权限，审批保持单次有效。
-- **重启后也能接着跑旧会话**：Harness 重载或网页打开过的空闲 `[MCP]` 会话，只要模型路由和审批策略不冲突，就能直接续跑，不再一上来就报 `CONFIG_CONFLICT`。
-- **任务可找回、状态可自检**：任务记录本地持久化 7 天（`tasks.json`），等待期间每 30 秒回传进度，提供 `bridge_doctor` 只读体检和 `release_session` 空闲句柄释放。
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-settings.png" alt="DeepSeek Harness Web 右下角 Bridge-DSH 设置视图" width="100%">
+      <br>
+      <b>设置（Settings）</b> — 贴合底部 <code>MCP</code> 状态胶囊，集中锁定单模型／供应商、默认工作区、新会话权限与可逆归档策略。
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-tasks.png" alt="DeepSeek Harness Web 右下角 Bridge-DSH 任务视图" width="100%">
+      <br>
+      <b>任务（Tasks）</b> — 实时聚合活跃、待审批、中断与可释放会话计数，支持在界面直接取消活跃任务并释放空闲自有句柄。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/toolbar-doctor.png" alt="DeepSeek Harness Web 右下角 Bridge-DSH 诊断视图" width="100%">
+      <br>
+      <b>诊断（Doctor）</b> — 脱敏展示桥接开关、本地管道与令牌、存储根目录、模型目录、服务依赖及队列保留状态，绝不暴露密钥。
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/architecture.svg" alt="Bridge-DSH TLS 双向管道、三视图门禁与重启接管流转图" width="100%">
+      <br>
+      <b>管道与接管流转</b> — <code>tls-pinned-v3</code> 本地管道直连三视图控制门禁，串联跨重启会话接管（<code>owned</code> / <code>ledger</code> / <code>disk</code>）与归档保护。
+    </td>
+  </tr>
+</table>
 
 ## 快速上手
 
-需要环境：Node.js **22.19+**、npm、Git，以及 DeepSeek Harness **0.2.2-rc.1 .. 0.2.2-rc.5**。
+运行环境：Node.js **22.19+**、npm、Git，以及 DeepSeek Harness **0.2.2+**（`>=0.2.2-rc.1 <0.2.3`）。
 
 ```sh
 git clone https://github.com/DRAG0NM/Bridge-DSH.git
@@ -47,7 +91,7 @@ npm ci
 npm run build
 ```
 
-按你使用的 Harness 环境，将 `dist-package/` 安装到对应 profile（同一份产物通用）：
+按你的宿主环境，将同一份 `dist-package/` 安装到对应 profile：
 
 ```sh
 # Web 版
@@ -57,7 +101,7 @@ dsh plugin --profile web add "/绝对路径/Bridge-DSH/dist-package"
 dsh plugin --profile desktop add "/绝对路径/Bridge-DSH/dist-package"
 ```
 
-重启 Harness（`dsh web` 或桌面客户端），再把 stdio 中转脚本注册进你的 MCP 客户端：
+重启 Harness（`dsh web` 或桌面端），随后把 stdio 中转脚本注册进你的 MCP 客户端：
 
 ```sh
 # Claude Code
@@ -67,39 +111,32 @@ claude mcp add --transport stdio --scope user dsh-harness -- node "/绝对路径
 codex mcp add dsh-harness -- node "/绝对路径/Bridge-DSH/dist-package/bin/stdio.mjs"
 ```
 
-打开 Harness 右下角的 **MCP** 胶囊确认开关已打开、选好默认工作区，然后从客户端先调用 `harness_status`、`bridge_doctor` 和 `list_models` 确认连通再派发任务。
+打开 Harness 右下角 **MCP** 胶囊确认开关已开启、选好默认工作区，并在客户端先调用 `harness_status`、`bridge_doctor` 与 `list_models` 确认连通后再派发任务。
 
 ## 暴露的 16 个 MCP 工具
 
-| 分类 | 工具 | 作用 |
+| 分组 | 工具 | 作用 |
 |---|---|---|
-| 诊断与查询 | `harness_status`、`bridge_doctor`、`list_models`、`list_workspaces` | 查看当前约束配置、运行只读存储／管道／模型目录自检、列出可用模型和工作区 |
-| 任务执行 | `run_task`、`start_task`、`wait_task`、`get_task`、`wait_any`、`list_tasks`、`cancel_task` | 同步或后台启动任务、带进度阻塞等待、等待任一任务先完成、按 `status` 过滤找回任务、查看 `settling` 与截断标记、取消任务 |
-| 会话管理 | `list_sessions`、`release_session`、`get_session_result`、`manage_sessions`、`delete_session` | 查看 `owned` / `liveStatus` 归属状态、释放空闲的自有句柄、按会话读取最近结果、批量归档／取消归档（永久删除始终拒绝） |
+| 诊断与查询（4） | `harness_status`、`bridge_doctor`、`list_models`、`list_workspaces` | 读取当前门禁约束与状态、运行脱敏管道／存储／模型目录自检、列出允许模型与工作区 |
+| 任务执行（7） | `run_task`、`start_task`、`wait_task`、`get_task`、`wait_any`、`list_tasks`、`cancel_task` | 同步或后台启动任务、带 30 秒进度阻塞等待、等待任一任务先完成、按 `status` 过滤找回任务、查看 `settling` 与截断标记、取消任务 |
+| 会话管理（5） | `list_sessions`、`release_session`、`get_session_result`、`manage_sessions`、`delete_session` | 查看 `owned` / `liveStatus` 归属状态、释放空闲的自有句柄、按会话读取最近产出、批量归档／取消归档（`delete_session` 仅预览并保护会话文件不被永久删除） |
 
-- 单次 `wait_task` 的 `timeoutSec` 建议不超过 300 秒；超时不会取消任务，可用同一 `taskId` 再次等待。
-- `verbose: false` 返回精简视图（`taskPreview` 与 `result.recentTools`），不返回完整 `task` 和 `result.toolCalls`。`run_task`、`wait_task`、`get_task` 默认完整视图，`wait_any` 与 `get_session_result` 默认精简视图。
-- 单次请求遇到 `TRANSPORT` 瞬时错误会自动重试 1 次；连续两次 `TRANSPORT` 失败才把任务判为 `failed`。
-- 在工具栏之外修改宿主配置（如 `maxConcurrentTasks`，默认 `2`）会触发插件重载，并取消插件持有的在跑任务；由其他组件拥有的附着任务会 detach 并标为 `interrupted`。请在无活动任务时修改。
+<details>
+<summary><b>工具速查与运行机制说明</b></summary>
 
-## 通信与权限边界
+- **诊断与查询**：`harness_status` 返回开关状态、模型／供应商锁、审批与权限预设、自动归档及启动或存储异常；`bridge_doctor` 对存储根、管道与端点、令牌可读性、会话账本、模型目录、服务依赖及待删除历史做只读自检（不输出密钥）；`list_models` 按当前锁范围列出可用模型；`list_workspaces` 列出可用工作区并标记默认项。
+- **任务执行与精简视图**：`run_task` 阻塞等待终态，`start_task` 立即返回；`wait_task` 建议单次 `timeoutSec` 不超过 `300` 秒（超时不取消任务，仍在跑时附带 `nextAction: "wait_task"`）；`wait_any` 等待 `taskIds[]` 中任一任务完成而其余继续运行；`get_task` 非阻塞读取当前快照；`list_tasks` 支持 `activeOnly` / `status[]` / `limit` 与 `settling` 标记；`cancel_task` 请求取消。传入 `verbose: false` 时以 `taskPreview` 和 `result.recentTools` 替代完整正文与调用列表（`run_task`、`wait_task`、`get_task` 默认 `true`，`wait_any` 与 `get_session_result` 默认 `false`）。
+- **会话生命周期**：`list_sessions` 展示各工作区会话的 `owned`、`live` 与 `liveStatus`；`release_session` 释放空闲的自有 live 句柄并保留文件与账本；`get_session_result` 只读获取会话最近结果或 `disk-only` 状态；`manage_sessions` 支持预览后批量归档与取消归档；`delete_session` 默认执行归档保护，所有永久删除请求均安全拒绝（`PERMANENT_DELETE_UNSUPPORTED`）。
+- **传输重试与双层审批**：单次请求若以 `TRANSPORT` 瞬时失败结束，桥接会在短暂退避后自动重试 1 次（`transportRetries: 1`），连续两次失败才判为 `failed`。客户端允许调用 MCP 工具与 Harness 内部工具／沙箱审批相互独立，不会绕过你在工具栏或会话里设定的权限边界；在工具栏之外修改宿主配置（如 `maxConcurrentTasks`，默认 `2`）会触发插件重载并取消当前持有任务（非自有任务则 detach 为 `interrupted`），请在无活动任务时调整。
 
-1. MCP 客户端通过 stdio 启动 `dist-package/bin/stdio.mjs`。
-2. 中转脚本读取 `$DSH_HOME/harness-mcp-token.txt` 派生双向证书密钥，通过本地命名管道（Windows）或 Unix socket 建立 TLS 1.3 加密连接（`tls-pinned-v3`；可选 HTTP 默认关闭）。
-3. **客户端允许调 MCP 工具 ≠ Harness 允许智能体执行危险操作**：MCP 侧授权和 Harness 内部沙箱／人工审批是两道独立关卡，后者仍受你在工具栏或会话里设定的权限约束。
-
-## 已验证与未覆盖范围
-
-- **离线门禁（`npm run check`）**：在 `0.2.2-rc.1` 依赖上全量通过（`tsc -p .`、`build.mjs`、`smoke`、`units`、`regression`、`pipe-security`、`recheck`、`maintenance` 与 `scripts/verify-dist.mjs`），GitHub Actions 在 Ubuntu 与 Windows（Node 22）双平台运行。
-- **隔离 `0.2.2-rc.5` Web 真机**：实测完成 `dsh plugin --profile web add`、启动、TLS 管道连接、16 个工具注册、`harness_status` / `bridge_doctor` / `list_models` / `list_workspaces`，以及真实浏览器内 `shell.overlay` 浮窗渲染与切换交互（无界面报错）。
-- **本机尚未覆盖**：带真实供应商凭证的模型／工具完整回合、侧边栏会话 `…` 菜单点击、`0.2.2+` Desktop 真机二进制与 macOS/Linux 真机宿主，详见 [docs/development-plan.md](docs/development-plan.md)。
+</details>
 
 ## 详细文档
 
 - [安装与客户端接入](docs/installation.zh-CN.md)
 - [配置、模型锁定与权限边界](docs/configuration.zh-CN.md)
 - [工具参考、会话接管与恢复](docs/usage.zh-CN.md)
-- [故障排查与维护限制](docs/troubleshooting.zh-CN.md)
+- [故障排查与维护边界](docs/troubleshooting.zh-CN.md)
 - [架构设计稿](docs/design.md) · [开发计划与兼容矩阵](docs/development-plan.md)
 - [贡献指南](CONTRIBUTING.zh-CN.md) · [安全说明](SECURITY.md) · [第三方许可归属](THIRD_PARTY_NOTICES.md)
 
