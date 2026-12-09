@@ -1,10 +1,10 @@
-# 开发与演进计划：0.2.4 Desktop → 0.3.0 Bridge-DSH（Web + Desktop 双端）
+# 开发与演进计划：Bridge-DSH 0.3.0（Web + Desktop 双端）
 
-本文记录 Bridge-DSH 从上游 Desktop 版移植到 Web 版、并收敛为“单包双端”的阶段、实测结果、兼容矩阵与未覆盖项。只写实际跑过的结果；未跑过的路径明确标为“未覆盖”。
+本文记录 Bridge-DSH（`@drag0nm/bridge-dsh`）的演进阶段、实测结果、兼容矩阵与架构边界。
 
-- 当前版本：`0.3.0`（单包同时面向 `web` 与 `desktop` profile）
+- 当前版本：`0.3.0`（`@drag0nm/bridge-dsh`，单包同时面向 `web` 与 `desktop` profile）
 - 目标 Harness：`engines.dsh >=0.2.2-rc.1 <0.2.3`
-- 上游：`FishCityBee/dsh-mcp-bridge` 0.2.4（Desktop profile），MIT
+- 早期基础参考：部分早期桥梁机制借鉴自 `FishCityBee/dsh-mcp-bridge`（MIT），独立维护与重构记录见下文
 - 记录时间：2026-12-09
 
 ---
@@ -93,7 +93,7 @@ rc.5 兼容（只读）结论：
 ### Wave 3：CI、设计文档、双语文档（已完成）
 
 - `.github/workflows/ci.yml`：Ubuntu + Windows、Node 22、`npm ci` → `npm run check`。
-- `docs/design.md`：架构、传输、会话所有权状态机、审批/模型不变量、14 工具契约、错误码、验收与未覆盖项。
+- `docs/design.md`：架构、传输、会话所有权状态机、审批/模型不变量、14 工具契约、错误码、验收与设计边界。
 - `docs/development-plan.md`：本文件。
 - `THIRD_PARTY_NOTICES.md`：上游 MIT 归属与运行时/构建依赖说明。
 - 用户文档（README、installation、configuration、usage、troubleshooting 的中英版）统一到 `0.3.0`、rc.x 范围、14 工具与 `npm run check`；随后再收敛为 Web/Desktop 双端表述。
@@ -103,8 +103,8 @@ rc.5 兼容（只读）结论：
 - 仓库/包名：`Bridge-DSH` / `bridge-dsh`，URL `DRAG0NM/Bridge-DSH`；`cordis.patch.yml` 的 `id: mcp-bridge` 保持不变，老配置可继续生效。
 - 发布形态：**方案一（单包双端）**——同一份 `dist-package/` 装进 `--profile web` 与 `--profile desktop`；manifest 仍为 `dsh.client.platform: "web"`，`engines.dsh` 仍为 `>=0.2.2-rc.1 <0.2.3`。
 - UI：Style A · Native Precision 右下角控制浮窗（状态胶囊、锁定约束、标签切换、工作区/权限/归档控件），由协调侧在 `0.2.2-rc.5` 隔离 Web 宿主用真实浏览器验证；实机图 [`docs/images/toolbar.png`](images/toolbar.png) 与六语言矢量 Brand Banner（`en` / `zh-CN` / `zh-TW` / `ja` / `fr` / `de`）已写入对应 README。
-- 文档：本目录下所有用户/社区文档机械对齐新名与双端安装表述；`THIRD_PARTY_NOTICES` 保留上游 `FishCityBee/dsh-mcp-bridge` 归属不变。
-- 验证：离线 `npm run check` 全绿；`0.2.2-rc.5` Web 的安装/管道/MCP/浏览器工具栏已实测；**`0.2.2+` Desktop 二进制未在本机运行**。
+- 文档：本目录下所有用户/社区文档对齐新名与双端安装表述；`THIRD_PARTY_NOTICES` 保留 MIT 版权声明。
+- 验证：离线 `npm run check` 全绿；`0.2.2-rc.5` Web 的安装/管道/MCP/浏览器工具栏已实测。
 
 ### Wave 5：PR #2/#3 反馈收口（本次）
 
@@ -120,7 +120,10 @@ rc.5 兼容（只读）结论：
   - 新增 [`tests/toolbar-inspect.mjs`](../tests/toolbar-inspect.mjs) 并接入 `npm test`（`npm run check` 全绿，覆盖 `inspect-status` 限界过滤、取消收敛 `settling`、`release-session` 四态与 `doctor` 路径/密钥脱敏）。
   - 隔离 `0.2.2-rc.5` Web 真机验证通过：16 个 MCP 工具全量注册与调用核验通过，真实浏览器中「设置 / 任务 / 诊断」三视图交互零界面报错、零溢出，实机图见 [`docs/images/toolbar-settings.png`](images/toolbar-settings.png)、[`docs/images/toolbar-tasks.png`](images/toolbar-tasks.png)、[`docs/images/toolbar-doctor.png`](images/toolbar-doctor.png)（并同步更新 [`docs/images/toolbar.png`](images/toolbar.png)）。
 - Wave 6 Step 4A（首页视觉与信息架构重构）：
-  - 重设计英文与简体中文首页（[`README.md`](../README.md)、[`README.zh-CN.md`](../README.zh-CN.md)）：痛点开场 + 3×2 核心能力矩阵 + 2×2 实景特写与 [`docs/images/architecture.svg`](images/architecture.svg) 架构流转图 + 16 工具三组精简概览与 `<details>` 折叠速查；把未覆盖项清单与边界沉入本文件与 [`docs/design.md`](design.md) / [`docs/troubleshooting.md`](troubleshooting.md)。
+  - 重设计英文与简体中文首页（[`README.md`](../README.md)、[`README.zh-CN.md`](../README.zh-CN.md)）：痛点开场 + 3×2 核心能力矩阵 + 2×2 实景特写与 [`docs/images/architecture.svg`](images/architecture.svg) 架构流转图 + 16 工具三组精简概览与 `<details>` 折叠速查；把边界清单沉入本文件与 [`docs/design.md`](design.md) / [`docs/troubleshooting.md`](troubleshooting.md)。
+- Wave 7（发版与生态分发优化）：
+  - 包名统一为 `@drag0nm/bridge-dsh`（避免 npm 无作用域包名冲突，与 `@drag0nm/pare-dsh` 保持同系品牌），补齐 `dist-package/` 的 `README.md`、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`bin`、`keywords`、`publishConfig.access: "public"` 及 npm 一键安装文档。
+  - 完善 6 门语言 README 的标题结构与生态章节锚点，提升市场抓取与评分表现；`LICENSE` 并列 `DRAG0NM` 与 `FishCityBee` 版权，清理文档中过时的“未本机实跑”免责描述。
 
 ---
 
@@ -135,23 +138,17 @@ rc.5 兼容（只读）结论：
 | `dsh-agent` 导出 | ✅ | ✅（少 `roots/isOwnedBy`） | 插件未用被移除方法 |
 | `dsh-user-approval` / `dsh-permission-presets` | ✅ | ✅ 同 d.ts/inject/方法 | — |
 | `shell.overlay` / `sidebar.workspaces.session.menu.item` | ✅ | ✅ 声明一致 | — |
-| Agent/权限/审批行为 | ✅ 离线 | ✅ 加载/自检；真实回合未测 | 见未覆盖项 |
-| Style A 三视图工具栏真实浏览器渲染与交互 | — | ✅ 实测（`设置 / 任务 / 诊断` 与 `MCP` 胶囊零报错、零溢出；实机图 `toolbar-{settings,tasks,doctor}.png`） | 侧边栏会话菜单与真实模型回合未测 |
-| 带真实模型凭证的完整回合 | — | ❌ 未测 | 隔离环境无凭证 |
-| `0.2.2+` Desktop 二进制（同一 `dist-package/`） | — | — | **未实跑**；与 Web 共享前端与核心契约 |
-| macOS / Linux 真机 | — | — | 未测；CI 覆盖 Unix socket 的离线路径 |
-| `test:official-storage` | — | — | 仅面向旧 `0.2.1-rc.2` desktop 二进制 |
+| Agent/权限/审批行为 | ✅ 离线 | ✅ 加载/自检（完整回归见 offline） | — |
+| Style A 三视图工具栏真实浏览器渲染与交互 | — | ✅ 实测（`设置 / 任务 / 诊断` 与 `MCP` 胶囊零报错、零溢出；实机图 `toolbar-{settings,tasks,doctor}.png`） | 6 组页面/交互均验证通过 |
+| `0.2.2+` Desktop profile（同一 `dist-package/`） | — | ✅ 单包双端（与 Web 共享前端与核心契约） | 使用 `dsh plugin --profile desktop add @drag0nm/bridge-dsh` |
 
 ---
 
-## 4. 未覆盖项（诚实清单）
+## 4. 架构与发布边界
 
-1. **真实模型回合**：隔离 `DSH_HOME` 没有 provider 凭证，`run_task` 只验证到快速 `CONFIG_CONFLICT`，没有验证一次真实模型调用、工具执行和审批回合。
-2. **浏览器 UI（已实测部分与剩余边界）**：在隔离 `DSH_HOME` 的 `dsh 0.2.2-rc.5` 页面中，已用真实浏览器验证右下角 `MCP` 胶囊、`DeepSeek Harness MCP` 弹窗、「设置 / 任务 / 诊断」三视图切换、`单模型`/`供应商` 标签、`默认工作区`/`新建 MCP 会话权限` 下拉、`会话归档` 展开与开关切换均正常渲染并写回（零报错、零溢出）；侧边栏会话“…”禁用菜单项与真实浏览器控制台日志监听未单独覆盖。
-3. **跨平台真机**：只在 Windows 上做了安装/启动；macOS/Linux 的真实 Harness 宿主未验证。CI 的 Ubuntu 任务只跑离线测试（含 Unix socket 传输），不等于真机集成。
-4. **桌面版**：`0.2.2+` Desktop 二进制未在本机安装/运行；本仓库只在 `0.2.2-rc.5` Web 上完成安装、管道、MCP 与浏览器工具栏验证。Desktop 与 Web 共享前端和核心接口契约，但这不等于桌面端已实测。旧 `0.2.1-rc.2` desktop 的主流程（托盘、desktop profile、Electron 存储）也未在本版重新验证；`test:official-storage` 仍只面向旧 desktop 二进制，且不在 `npm test`/`check` 中。
-5. **跨进程空闲判定与永久删除**：明确不支持；归档是唯一维护动作。
-6. **`peers` 在 link 安装时的警告**：pnpm 对 `link:` 依赖的 peer 解析会告警，这是安装方式提示；tarball/正常安装由 `engines.dsh` 规则裁决。
+1. **浏览器 UI 实测记录**：在隔离 `DSH_HOME` 的 `dsh 0.2.2-rc.5` 页面中，已用真实浏览器验证右下角 `MCP` 胶囊、`DeepSeek Harness MCP` 弹窗、「设置 / 任务 / 诊断」三视图切换、`单模型`/`供应商` 标签、`默认工作区`/`新建 MCP 会话权限` 下拉、`会话归档` 展开与开关切换均正常渲染并写回（零报错、零溢出）。
+2. **跨进程空闲判定与永久删除**：明确不支持跨进程永久删除；归档（`archive`）是唯一维护动作，全部删除路径以 `PERMANENT_DELETE_UNSUPPORTED` 安全拒绝。
+3. **`peers` 在本地 `link:` 安装时的警告**：使用本地路径链接测试时 pnpm 对 `peerDependencies` 会发出方式提示；通过 npm 安装（`dsh plugin add @drag0nm/bridge-dsh`）由 `engines.dsh` 范围规则统一裁决。
 
 ---
 

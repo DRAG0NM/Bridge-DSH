@@ -26,7 +26,7 @@ Does it touch session ownership (`owned` / `unowned ledger live` / `external` / 
 
 ## Environment / 环境
 
-- Bridge version / 插件版本（当前 `0.3.0`，包名 `bridge-dsh`）：
+- Bridge version / 插件版本（当前 `0.3.0`，包名 `@drag0nm/bridge-dsh`）：
 - Harness version and profile / Harness 版本与 profile（`web` 或 `desktop`）：
 - MCP client / MCP 客户端：
 - Operating system / 操作系统：

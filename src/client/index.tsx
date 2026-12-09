@@ -1,5 +1,5 @@
 /**
- * bridge-dsh — client face.
+ * @drag0nm/bridge-dsh — client face.
  *
  * - Bottom-right floating toolbar (`shell.overlay`): MCP switch, single-model /
  *   provider mode, model + reasoning effort, default workspace, auto-approve,

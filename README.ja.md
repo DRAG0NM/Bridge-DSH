@@ -2,12 +2,14 @@
   <img src="docs/images/ja/banner.svg" alt="Bridge-DSH — DeepSeek Harness 用コントロールパネル＆TLS 認証 MCP ブリッジ" width="100%">
 </p>
 
+<h1 align="center">Bridge-DSH</h1>
+
 <p align="center">
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <b>日本語</b> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a>
 </p>
 
 <p align="center">
-  <img alt="バージョン" src="https://img.shields.io/badge/version-0.3.0-4D6BFE?style=flat-square&labelColor=1F2328">
+  <img alt="npm" src="https://img.shields.io/npm/v/@drag0nm/bridge-dsh?style=flat-square&color=4D6BFE&labelColor=1F2328">
   <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
   <img alt="プロファイル" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
   <img alt="MCP ツール" src="https://img.shields.io/badge/MCP%20tools-16-16A34A?style=flat-square&labelColor=1F2328">
@@ -80,38 +82,42 @@ Claude Code や Codex から外部エージェントランタイムへコーデ�
   </tr>
 </table>
 
-## クイックスタート
+## クイックスタート・インストール
 
-必要環境：Node.js **22.19+**、npm、Git、DeepSeek Harness **0.2.2+**（`>=0.2.2-rc.1 <0.2.3`）。
+必要環境：Node.js **22.19+** と DeepSeek Harness **0.2.2+**（`>=0.2.2-rc.1 <0.2.3`）。ビルド済みの [`@drag0nm/bridge-dsh`](https://www.npmjs.com/package/@drag0nm/bridge-dsh) を利用中のプロファイルへ直接インストールします：
+
+```sh
+# Web プロファイル
+dsh plugin --profile web add @drag0nm/bridge-dsh
+
+# Desktop プロファイル（0.2.2+）
+dsh plugin --profile desktop add @drag0nm/bridge-dsh
+```
+
+Harness（`dsh web` またはデスクトップアプリ）を再起動してから、導入済みディレクトリ配下の stdio リレーを MCP クライアントへ登録します（`DSH_HOME` を変更している場合は `~/.dsh` を置き換えてください）：
+
+```sh
+# Claude Code（Web プロファイルの例）
+claude mcp add --transport stdio --scope user dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
+
+# Codex（Web プロファイルの例）
+codex mcp add dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
+```
+
+Harness 右下の **MCP** ピルを開いてスイッチがオンであることと既定ワークスペースを確認し、クライアントから `harness_status`、`bridge_doctor`、`list_models` を呼び出して接続を確かめてからタスクを送ってください。
+
+<details>
+<summary><b>ソースからビルドして導入する場合（任意）</b></summary>
 
 ```sh
 git clone https://github.com/DRAG0NM/Bridge-DSH.git
 cd Bridge-DSH
 npm ci
 npm run build
-```
-
-利用するホスト環境に合わせ、同一の `dist-package/` を対応するプロファイルへインストールします：
-
-```sh
-# Web プロファイル
 dsh plugin --profile web add "/absolute/path/to/Bridge-DSH/dist-package"
-
-# Desktop プロファイル（0.2.2+）
-dsh plugin --profile desktop add "/absolute/path/to/Bridge-DSH/dist-package"
 ```
 
-Harness（`dsh web` またはデスクトップアプリ）を再起動してから、stdio リレーを MCP クライアントへ登録します：
-
-```sh
-# Claude Code
-claude mcp add --transport stdio --scope user dsh-harness -- node "/absolute/path/to/Bridge-DSH/dist-package/bin/stdio.mjs"
-
-# Codex
-codex mcp add dsh-harness -- node "/absolute/path/to/Bridge-DSH/dist-package/bin/stdio.mjs"
-```
-
-Harness 右下の **MCP** ピルを開いてスイッチがオンであることと既定ワークスペースを確認し、クライアントから `harness_status`、`bridge_doctor`、`list_models` を呼び出して接続を確かめてからタスクを送ってください。
+</details>
 
 ## 公開される 16 個の MCP ツール
 
@@ -131,7 +137,7 @@ Harness 右下の **MCP** ピルを開いてスイッチがオンであること
 
 </details>
 
-## ドキュメント
+## 設定・ドキュメント
 
 - [Installation & setup (EN)](docs/installation.md) · [インストールとクライアント接続 (简中)](docs/installation.zh-CN.md)
 - [Configuration & permissions (EN)](docs/configuration.md) · [設定・モデルロックと権限境界 (简中)](docs/configuration.zh-CN.md)

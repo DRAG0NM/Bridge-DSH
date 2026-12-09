@@ -1486,7 +1486,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   }
 
   function buildServer(): McpServer {
-    const server = new McpServer({ name: 'bridge-dsh', version: '0.3.0' })
+    const server = new McpServer({ name: '@drag0nm/bridge-dsh', version: '0.3.0' })
     server.tool('harness_status', '查看 Harness MCP 桥接状态：开关、模式、锁定模型/供应商、默认工作区、自动批准', {}, async () => {
       try { return text(await status()) } catch (error) { return failure(String(error)) }
     })

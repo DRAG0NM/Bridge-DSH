@@ -13,11 +13,18 @@ const PACKAGE = source.name
 const VERSION = source.version
 const DESCRIPTION = source.description
 const LICENSE = source.license
+const AUTHOR = source.author
+const HOMEPAGE = source.homepage
+const REPOSITORY = source.repository
+const BUGS = source.bugs
+const KEYWORDS = source.keywords
+const NODE_RANGE = source.engines?.node
 const DSH_RANGE = source.engines?.dsh
 if (typeof PACKAGE !== 'string' || PACKAGE.trim() === '') throw new Error('package.json name is required')
 if (typeof VERSION !== 'string' || VERSION.trim() === '') throw new Error('package.json version is required')
 if (typeof DESCRIPTION !== 'string' || DESCRIPTION.trim() === '') throw new Error('package.json description is required')
 if (typeof LICENSE !== 'string' || LICENSE.trim() === '') throw new Error('package.json license is required')
+if (typeof AUTHOR !== 'string' || AUTHOR.trim() === '') throw new Error('package.json author is required')
 if (typeof DSH_RANGE !== 'string' || !DSH_RANGE.trim().includes('0.2.2-rc.1')) throw new Error('package.json engines.dsh must be a range starting at >=0.2.2-rc.1')
 const DSH_PEERS = ['@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-user-approval']
 
@@ -62,14 +69,33 @@ await writeFile(`${out}package.json`, JSON.stringify({
   name: PACKAGE,
   version: VERSION,
   description: DESCRIPTION,
+  author: AUTHOR,
+  license: LICENSE,
+  homepage: HOMEPAGE,
+  repository: REPOSITORY,
+  bugs: BUGS,
+  keywords: KEYWORDS,
+  publishConfig: { access: 'public' },
   type: 'module',
   main: 'lib/index.js',
+  bin: { 'bridge-dsh-stdio': './bin/stdio.mjs' },
   exports: {
     '.': './lib/index.js',
     './client': './lib/client.js',
     './package.json': './package.json',
   },
-  engines: { dsh: DSH_RANGE },
+  files: [
+    'lib/',
+    'bin/',
+    'cordis.patch.yml',
+    'README.md',
+    'LICENSE',
+    'THIRD_PARTY_NOTICES.md',
+  ],
+  engines: {
+    ...(NODE_RANGE ? { node: NODE_RANGE } : {}),
+    dsh: DSH_RANGE,
+  },
   dsh: {
     bundle: { patch: './cordis.patch.yml' },
     client: {
@@ -86,9 +112,16 @@ await writeFile(`${out}package.json`, JSON.stringify({
     '@deepseek-ai/schemastery': '*',
     ...Object.fromEntries(DSH_PEERS.map(peer => [peer, DSH_RANGE])),
   },
-  license: LICENSE,
 }, null, 2) + '\n')
 
 await cp(`${root}cordis.patch.yml`, `${out}cordis.patch.yml`)
 await cp(`${root}bin`, `${out}bin`, { recursive: true })
+await cp(`${root}LICENSE`, `${out}LICENSE`)
+await cp(`${root}THIRD_PARTY_NOTICES.md`, `${out}THIRD_PARTY_NOTICES.md`)
+const npmReadme = (await readFile(`${root}README.md`, 'utf8'))
+  .replace(/src="docs\/images\//g, 'src="https://raw.githubusercontent.com/DRAG0NM/Bridge-DSH/main/docs/images/')
+  .replace(/href="(README\.[A-Za-z-]+\.md)"/g, 'href="https://github.com/DRAG0NM/Bridge-DSH/blob/main/$1"')
+  .replace(/\]\((docs\/[^)]+)\)/g, '](https://github.com/DRAG0NM/Bridge-DSH/blob/main/$1)')
+  .replace(/\]\((CONTRIBUTING\.md|SECURITY\.md|THIRD_PARTY_NOTICES\.md|LICENSE)\)/g, '](https://github.com/DRAG0NM/Bridge-DSH/blob/main/$1)')
+await writeFile(`${out}README.md`, npmReadme)
 console.log(`built ${out} (${PACKAGE}@${VERSION}, engines.dsh ${DSH_RANGE})`)

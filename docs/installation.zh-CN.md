@@ -6,13 +6,27 @@
 
 ## 环境要求与兼容性
 
-- DeepSeek Harness **0.2.2+**，含你使用的 profile（`web` 或 `desktop`）与 CLI（`dsh`）。已验证范围为 **`engines.dsh >=0.2.2-rc.1 <0.2.3`**：`0.2.2-rc.1`（离线全套）与 `0.2.2-rc.5` Web（隔离安装／MCP／Web 资产及真实浏览器工具栏）均实测过。
-- 从源码构建需要 Node.js **22.19 或更高版本**、npm 和 Git。
-- MCP 客户端能够在 Harness 所在的同一台电脑上启动本地 stdio 服务。
+- DeepSeek Harness **0.2.2+**，含你使用的 profile（`web` 或 `desktop`）与 CLI（`dsh`）。兼容范围为 **`engines.dsh >=0.2.2-rc.1 <0.2.3`**，`web` 与 `desktop` 均安装同一份 `@drag0nm/bridge-dsh` 产物。
+- Node.js **22.19 或更高版本**，以及能够在 Harness 同一台电脑上启动本地 stdio 服务的 MCP 客户端；从源码构建时还需 npm 和 Git。
 
-不意味着支持其他 Harness 版本、客户端或操作系统。离线测试固定 `0.2.2-rc.1` 依赖；另在隔离的 `0.2.2-rc.5` Web 宿主上完成了安装、MCP 检查及真实浏览器下的 `shell.overlay` 工具栏渲染与交互验证，但未验证带真实凭证的模型回合与侧边栏会话菜单实机点击。**本机尚未运行 `0.2.2+` Desktop 二进制**；Desktop 与 Web 共享同一前端和核心接口契约，但这一共享声明不能替代 Desktop 实机运行。详见[验证边界](development-plan.md#4-未覆盖项诚实清单)。
+不意味着支持其他 Harness 版本、profile、客户端或操作系统。详见[兼容矩阵](development-plan.md#3-兼容矩阵)。
 
-## 从源码构建
+## 通过 npm 安装（推荐）
+
+已发布的 `@drag0nm/bridge-dsh` npm 包直接包含预构建的 `lib/`、`bin/` 与 `cordis.patch.yml`，安装时无需在 profile 中授权构建脚本：
+
+```sh
+# Web profile
+dsh plugin --profile web add @drag0nm/bridge-dsh
+dsh --profile web
+
+# Desktop profile（0.2.2+ desktop 构建）
+dsh plugin --profile desktop add @drag0nm/bridge-dsh
+```
+
+安装完成后，stdio 中转脚本位于 `~/.dsh/profiles/<profile>/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs`（也可直接运行 `bridge-dsh-stdio`）。
+
+## 从源码构建（备选）
 
 ```sh
 git clone https://github.com/DRAG0NM/Bridge-DSH.git
@@ -21,9 +35,9 @@ npm ci
 npm run build
 ```
 
-`npm run build` 生成 `dist-package/`。`npm run check` 还会执行类型检查、六套离线测试和 `scripts/verify-dist.mjs`（产物清单、patch、client loader 以及两个 relay 脚本的 `node --check`）。源码包标记为 private，本文不假设存在已发布的 npm 安装包。请把源码和构建目录放在稳定的位置。
+`npm run build` 生成 `dist-package/`。`npm run check` 还会执行类型检查、七套离线测试和 `scripts/verify-dist.mjs`（产物清单、patch、client loader、README 校验以及两个 relay 脚本的 `node --check`）。请把源码和构建目录放在稳定的位置。
 
-## 安装到 Harness profile
+## 将源码产物安装到 Harness profile
 
 使用 Harness CLI 把 `dist-package/` 加入你使用的 profile（`web` 或 `desktop`），然后重启对应宿主：
 
@@ -36,7 +50,7 @@ dsh --profile web
 dsh plugin --profile desktop add "/绝对路径/Bridge-DSH/dist-package"
 ```
 
-两种情况安装的是同一目录；client manifest 声明 `dsh.client.platform: "web"`，0.2.2+ 的两个宿主都按此消费。插件以 `bridge-dsh` 为包名，并在 profile 组合配置中插入 `id: mcp-bridge` 的桥接条目。`id` 为兼容既有设置命名空间而刻意保留；包名是本版的新身份。
+两种情况安装的是同一份产物；client manifest 声明 `dsh.client.platform: "web"`，0.2.2+ 的两个宿主都按此消费。插件包名为 `@drag0nm/bridge-dsh`，并在 profile 组合配置中插入 `id: mcp-bridge` 的桥接条目。`id` 为兼容既有设置命名空间而刻意保留。
 
 首次成功启动后，插件创建 `$DSH_HOME/harness-mcp-token.txt` 并发布 `$DSH_HOME/mcp-bridge/endpoint.json`。`$DSH_HOME` 默认是 `~/.dsh`。MCP 中转脚本应使用相同账号和数据目录，或明确配置为连接目标实例。
 
@@ -122,7 +136,7 @@ DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断（�
 
 ```sh
 # 换成你使用的 profile（web 或 desktop）
-dsh plugin --profile web allow-version bridge-dsh@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
+dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
 ```
 
 豁免写入 profile 的 `compatibility.json`，每对插件／运行时版本都要重新授予。能更新支持范围时，优先更新范围而不是授予豁免。

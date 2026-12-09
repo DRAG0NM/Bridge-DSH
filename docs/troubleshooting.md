@@ -31,7 +31,7 @@ DSH evaluates `engines.dsh` from the built `dist-package/package.json`. The curr
 
   ```sh
   # Use the profile you run (web or desktop)
-  dsh plugin --profile web allow-version bridge-dsh@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
+  dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
   ```
 
   Exemptions are per exact plugin version and runtime version; re-grant after either changes. Do not hand-edit profile files to bypass the check.

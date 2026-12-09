@@ -2,12 +2,14 @@
   <img src="docs/images/en/banner.svg" alt="Bridge-DSH — Visible delegation control panel and TLS-pinned MCP bridge for DeepSeek Harness" width="100%">
 </p>
 
+<h1 align="center">Bridge-DSH</h1>
+
 <p align="center">
   <b>English</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a>
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-4D6BFE?style=flat-square&labelColor=1F2328">
+  <img alt="npm" src="https://img.shields.io/npm/v/@drag0nm/bridge-dsh?style=flat-square&color=4D6BFE&labelColor=1F2328">
   <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
   <img alt="Profiles" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
   <img alt="MCP Tools" src="https://img.shields.io/badge/MCP%20tools-16-16A34A?style=flat-square&labelColor=1F2328">
@@ -18,7 +20,7 @@ Delegating coding work from Claude Code or Codex into an external agent runtime 
 
 **Bridge-DSH** places a native bottom-right control panel (`Settings`, `Tasks`, `Doctor`) directly inside DeepSeek Harness behind a mutually pinned local TLS 1.3 pipe (`tls-pinned-v3`). You lock routing, workspace defaults, and new-session permissions in one place, inspect live tasks or cancel and release handles right in the browser, and continue idle `[MCP]` sessions across restarts—delivered from a single `dist-package/` bundle for both `web` and `desktop` profiles (`0.2.2+`).
 
-## Core highlights
+## Features
 
 <table>
   <tr>
@@ -80,38 +82,42 @@ Delegating coding work from Claude Code or Codex into an external agent runtime 
   </tr>
 </table>
 
-## Quick start
+## Quick start & installation
 
-Requirements: Node.js **22.19+**, npm, Git, and DeepSeek Harness **0.2.2+** (`>=0.2.2-rc.1 <0.2.3`).
+Requirements: Node.js **22.19+** and DeepSeek Harness **0.2.2+** (`>=0.2.2-rc.1 <0.2.3`). Install the prebuilt [`@drag0nm/bridge-dsh`](https://www.npmjs.com/package/@drag0nm/bridge-dsh) package into the Harness profile you run (`web` or `desktop`):
+
+```sh
+# Web profile
+dsh plugin --profile web add @drag0nm/bridge-dsh
+
+# Desktop profile (0.2.2+ desktop build)
+dsh plugin --profile desktop add @drag0nm/bridge-dsh
+```
+
+Restart Harness (`dsh web` or the desktop app), then register the stdio relay in your MCP client (substitute `~/.dsh` if your `DSH_HOME` is custom):
+
+```sh
+# Claude Code (Web profile example)
+claude mcp add --transport stdio --scope user dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
+
+# Codex (Web profile example)
+codex mcp add dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
+```
+
+Open the bottom-right **MCP** pill in Harness, confirm the bridge switch is on, pick a default workspace, and verify connectivity with `harness_status`, `bridge_doctor`, and `list_models`.
+
+<details>
+<summary><b>Build from source instead (optional)</b></summary>
 
 ```sh
 git clone https://github.com/DRAG0NM/Bridge-DSH.git
 cd Bridge-DSH
 npm ci
 npm run build
-```
-
-Install `dist-package/` into the Harness profile you run (`web` or `desktop`):
-
-```sh
-# Web profile
 dsh plugin --profile web add "/absolute/path/to/Bridge-DSH/dist-package"
-
-# Desktop profile (0.2.2+ desktop build)
-dsh plugin --profile desktop add "/absolute/path/to/Bridge-DSH/dist-package"
 ```
 
-Restart Harness (`dsh web` or the desktop app), then register the stdio relay in your MCP client:
-
-```sh
-# Claude Code
-claude mcp add --transport stdio --scope user dsh-harness -- node "/absolute/path/to/Bridge-DSH/dist-package/bin/stdio.mjs"
-
-# Codex
-codex mcp add dsh-harness -- node "/absolute/path/to/Bridge-DSH/dist-package/bin/stdio.mjs"
-```
-
-Open the bottom-right **MCP** pill in Harness, confirm the bridge switch is on, pick a default workspace, and verify connectivity with `harness_status`, `bridge_doctor`, and `list_models`.
+</details>
 
 ## MCP tool surface (16)
 
@@ -131,7 +137,7 @@ Open the bottom-right **MCP** pill in Harness, confirm the bridge switch is on, 
 
 </details>
 
-## Documentation
+## Configuration & documentation
 
 - [Installation and client setup](docs/installation.md)
 - [Configuration, model locking, and permissions](docs/configuration.md)

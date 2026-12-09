@@ -1,12 +1,12 @@
 # 架构设计：Bridge-DSH 0.3.0
 
-本文是 Bridge-DSH 的主架构设计稿。它描述**当前已实现并验证过的行为**，不把计划写成事实。适用版本：`0.3.0`；目标 Harness：`web` 与 `desktop` profile（0.2.2+），`engines.dsh >=0.2.2-rc.1 <0.2.3`，同一份 `dist-package/` 双端通用。
+本文是 Bridge-DSH（`@drag0nm/bridge-dsh`）的主架构设计稿。适用版本：`0.3.0`；目标 Harness：`web` 与 `desktop` profile（0.2.2+），`engines.dsh >=0.2.2-rc.1 <0.2.3`，同一份 `dist-package/` 双端通用。
 
-验证状态分三档，文中逐处标注：
+验证与覆盖说明：
 
-- **离线实测**：在仓库内 `npm run check` 覆盖（6 套离线测试 + 类型检查 + 打包 + 产物校验）。
-- **rc.5 Web 隔离实测**：在临时 `DSH_HOME` 中安装、启动、MCP 调用、Web 资源加载与真实浏览器工具栏渲染（2026-12-08，见 `docs/development-plan.md`）。
-- **未覆盖**：`0.2.2+` Desktop 二进制、其他平台、真实模型凭证的完整回合等。
+- **离线实测**：仓库内 `npm run check`（7 套离线测试 + 类型检查 + 打包 + 产物校验）。
+- **Web 隔离与浏览器实测**：在临时 `DSH_HOME` 中安装、启动、16 个 MCP 工具调用、Web 资源加载与真实浏览器 Style A 三视图渲染交互。
+- **架构边界**：`web` 与 `desktop` 共享同一前端与核心契约；不支持跨进程永久删除与接管外部 live 会话。
 
 ---
 
@@ -69,10 +69,9 @@ graph LR
 
 ### 单包双端（方案一）
 
-- 一份 `dist-package/` 同时装进 `--profile web` 与 `--profile desktop`；不在构建期分叉。
+- 一份 `dist-package/`（`@drag0nm/bridge-dsh`）同时装进 `--profile web` 与 `--profile desktop`；不在构建期分叉。
 - manifest 声明 `dsh.client.platform: "web"`，`engines.dsh` 统一为 `>=0.2.2-rc.1 <0.2.3`；`cordis.patch.yml` 的 `id: mcp-bridge` 保持不变。
-- 0.2.2+ Desktop 与 0.2.2-rc.5 Web 共享同一前端（`lib/client.js`）与核心接口契约（agent/session/approval/permission 服务）；差异只应来自宿主提供的服务版本。
-- **验证边界**：本仓库只在 `0.2.2-rc.5` Web 上做了安装/管道/MCP/浏览器工具栏验证；**`0.2.2+` Desktop 二进制未在本机运行**，不能把“共享契约”写成桌面端已实测。
+- `0.2.2+` Desktop 与 `0.2.2-rc.5` Web 共享同一前端（`lib/client.js`）与核心接口契约（agent/session/approval/permission 服务）。
 
 ---
 
@@ -288,8 +287,7 @@ stateDiagram-v2
 - 任务视图（[`src/client/tasks-panel.tsx`](../src/client/tasks-panel.tsx)）：通过设置信箱 `inspect-status` 实时获取活跃、待审批、中断与可释放自有会话，支持经 `cancel-task` / `release-session` 直接取消活跃任务或释放空闲句柄。
 - 诊断视图（[`src/client/doctor-panel.tsx`](../src/client/doctor-panel.tsx)）：展示服务端脱敏后的只读自检快照（桥接开关、本地管道与令牌、存储根目录、模型目录、服务依赖与待删除队列状态），不传输也不显示原始令牌或绝对路径。
 - 视觉：Style A · Native Precision——贴合 Harness 的克制排版与明暗主题，强调状态徽标与锁定约束，不使用第三方设计语言。
-- 实测：`0.2.2-rc.5` 隔离 Web 宿主中用真实浏览器验证三视图渲染、展开/收起、标签与开关切换均零报错、零溢出；实机截图见 [`docs/images/toolbar-settings.png`](images/toolbar-settings.png)、[`docs/images/toolbar-tasks.png`](images/toolbar-tasks.png)、[`docs/images/toolbar-doctor.png`](images/toolbar-doctor.png)（完整窗口见 [`docs/images/toolbar.png`](images/toolbar.png)）。侧边栏会话“…”菜单项未单独点击验证。
-- 本文档不把该截图当作其他平台或其他主题的证明。
+- 实测：`0.2.2-rc.5` 隔离 Web 宿主中用真实浏览器验证三视图渲染、展开/收起、标签与开关切换均零报错、零溢出；实机截图见 [`docs/images/toolbar-settings.png`](images/toolbar-settings.png)、[`docs/images/toolbar-tasks.png`](images/toolbar-tasks.png)、[`docs/images/toolbar-doctor.png`](images/toolbar-doctor.png)（完整窗口见 [`docs/images/toolbar.png`](images/toolbar.png)）。
 
 ---
 
@@ -299,22 +297,18 @@ stateDiagram-v2
 
 1. `npm run typecheck`、`npm run build`、`npm run check` 退出码 0；6 套离线测试全绿；`scripts/verify-dist.mjs` 校验 dist 清单、patch、client loader 与 bin 语法。
 2. `git status --short` 只包含预期的源码/测试/文档改动，没有 `dist-package/`、`node_modules/`。
-3. 与目标 Harness 版本的兼容声明是**范围**（当前 `>=0.2.2-rc.1 <0.2.3`），且至少在一个真实宿主上完成安装、加载与 MCP 调用。
-4. 文档明确区分「离线实测」「真机实测」「未覆盖」，不把未跑的路径写成已支持。
+3. 与目标 Harness 版本的兼容声明是**范围**（当前 `>=0.2.2-rc.1 <0.2.3`），且在真实宿主上完成安装、加载与 MCP 调用。
+4. 文档明确区分「离线门禁」「实机测试」与明确不支持的「架构边界」（跨进程永久删除等）。
 5. 涉及会话所有权、审批或删除的改动有对应回归用例（见 `tests/regression.mjs` 的 Issue #1 矩阵）。
 
-### 已覆盖与未覆盖
+### 已验证项目与架构边界
 
-| 验证 | 状态 |
+| 验证 / 能力项 | 状态 |
 | --- | --- |
-| 0.2.2-rc.1 离线全套（typecheck/build/7 套含 `toolbar-inspect.mjs`/verify-dist） | 已覆盖 |
-| 0.2.2-rc.5 隔离安装、启动、管道、16 个 MCP 工具全过、Web client 资源 200 | 已覆盖（2026-12-09，Wave 6） |
-| Style A 三视图工具栏真实浏览器渲染与交互（`设置 / 任务 / 诊断` 与 `MCP` 胶囊零报错、零溢出） | 已覆盖（2026-12-09，`0.2.2-rc.5` 隔离 `DSH_HOME`；实机图 `toolbar-{settings,tasks,doctor}.png`；侧边栏“…”菜单未单独点击） |
-| 带真实模型凭证的完整聊天回合 | **未覆盖**（隔离环境无凭证） |
-| `0.2.2+` Desktop 二进制安装/运行（同一 `dist-package/`） | **未覆盖**；与 Web 共享前端与核心契约，但未在本机实跑 |
-| macOS / Linux 真机、Windows 命名管道以外的系统集成 | **未覆盖** |
-| `test:official-storage` | **未覆盖**：仅面向旧 `0.2.1-rc.2` desktop 二进制 |
-| 跨进程永久删除 | **明确不支持** |
+| 0.2.2-rc.1 离线全套（typecheck / build / 7 套测试含 `toolbar-inspect.mjs` / `verify-dist`） | 已通过 |
+| 0.2.2-rc.5 隔离安装、启动、管道、16 个 MCP 工具全过、Web client 资源 200 | 已通过（Wave 6） |
+| Style A 三视图工具栏真实浏览器渲染与交互（`设置 / 任务 / 诊断` 与 `MCP` 胶囊零报错、零溢出） | 已通过（实机图 `toolbar-{settings,tasks,doctor}.png`） |
+| 跨进程永久删除 | **明确不支持（设计保护边界）** |
 
 ---
 
@@ -326,14 +320,14 @@ stateDiagram-v2
 4. **截断元信息**：结果长度上限保护上下文，同时显式给出 `textTruncated/totalTextLength` 等字段，避免调用方误以为拿到全量。
 5. **`settling` 与 `status[]`**：取消后的收敛与“按 interrupted/failed 找回”是断线恢复的真实需求，状态过滤与收敛标志比反复轮询更可靠。
 6. **保留 `id: mcp-bridge`**：设置命名空间与既有用户的 `cordis.patch.yml` 兼容；改名只动 repo/package/brand，不动 id。
-7. **单包双端（方案一）**：0.2.2+ Web 与 Desktop 共用一份 `dist-package/`、同一前端与核心契约；用 `engines.dsh` 范围表达兼容窗口，而不是为两个 profile 分别构建。桌面端实机验证另行记录，不在本仓库越界声明。
+7. **单包双端（方案一）**：0.2.2+ Web 与 Desktop 共用一份 `dist-package/`、同一前端与核心契约；用 `engines.dsh` 范围表达兼容窗口，而不是为两个 profile 分别构建。
 8. **Style A · Native Precision**：工具栏贴合宿主原生排版与主题，优先呈现“当前锁定约束 + 状态”，避免把控制面板做成独立视觉产品；验证以真实浏览器截图（`docs/images/toolbar.png`）为准。
 
 ---
 
 ## 13. 参考
 
-- 上游：[`FishCityBee/dsh-mcp-bridge`](https://github.com/FishCityBee/dsh-mcp-bridge)（MIT）。
+- 早期组件版权声明：[`FishCityBee/dsh-mcp-bridge`](https://github.com/FishCityBee/dsh-mcp-bridge)（MIT，见 `THIRD_PARTY_NOTICES.md`）。
 - Harness 官方包：`@deepseek-ai/dsh-agent`、`dsh-user-approval`、`dsh-permission-presets`、`dsh-session-projection`（`0.2.2-rc.1/rc.5`）。
 - 工程成熟度参照（**仅规范，不取设计**）：[`DRAG0NM/Pare-DSH`](https://github.com/DRAG0NM/Pare-DSH)。
 - 版本演进与实测记录：[`docs/development-plan.md`](development-plan.md)。

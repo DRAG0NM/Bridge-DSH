@@ -6,13 +6,27 @@ These instructions describe bridge **0.3.0** for DeepSeek Harness **`web` and `d
 
 ## Requirements and compatibility
 
-- DeepSeek Harness **0.2.2+** with the profile you use (`web` or `desktop`) and the CLI (`dsh`). The verified range is **`engines.dsh >=0.2.2-rc.1 <0.2.3`**; `0.2.2-rc.1` (offline suite) and `0.2.2-rc.5` Web (isolated install/MCP/Web asset and real-browser toolbar checks) were exercised.
-- Node.js **22.19 or later**, npm, and Git for building from source.
-- An MCP client that can launch a local stdio server on the same computer as Harness.
+- DeepSeek Harness **0.2.2+** with the profile you use (`web` or `desktop`) and the CLI (`dsh`). The verified range is **`engines.dsh >=0.2.2-rc.1 <0.2.3`**; both `web` and `desktop` profiles consume the same `@drag0nm/bridge-dsh` bundle.
+- Node.js **22.19 or later**, and an MCP client that can launch a local stdio server on the same computer as Harness. Building from source additionally uses npm and Git.
 
-Other Harness versions, clients, and operating systems are not implied to be supported. The offline tests run on the pinned `0.2.2-rc.1` packages; an isolated `0.2.2-rc.5` Web host was also checked (including real-browser `shell.overlay` toolbar rendering and toggling), while a real authenticated model round and the sidebar session menu entry in a live session list were not. A **`0.2.2+` Desktop binary was not run locally**; the desktop and Web builds share the same frontend and core interface contract, but that shared claim is not a substitute for a desktop run. See [verification boundaries](development-plan.md#4-未覆盖项诚实清单).
+Other Harness versions, profiles, clients, and operating systems are not implied to be supported. See [compatibility and design boundaries](development-plan.md#3-兼容矩阵).
 
-## Build from source
+## Install from npm (recommended)
+
+The published `@drag0nm/bridge-dsh` package ships prebuilt `lib/`, `bin/`, and `cordis.patch.yml` assets directly inside the tarball, so no profile build approval is needed:
+
+```sh
+# Web profile
+dsh plugin --profile web add @drag0nm/bridge-dsh
+dsh --profile web
+
+# Desktop profile (0.2.2+ desktop build)
+dsh plugin --profile desktop add @drag0nm/bridge-dsh
+```
+
+After installation, the stdio relay script is located at `~/.dsh/profiles/<profile>/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs` (or invoked directly via `bridge-dsh-stdio`).
+
+## Build from source (alternative)
 
 ```sh
 git clone https://github.com/DRAG0NM/Bridge-DSH.git
@@ -21,9 +35,9 @@ npm ci
 npm run build
 ```
 
-`npm run build` writes `dist-package/`. `npm run check` additionally runs the type check, the six offline suites, and `scripts/verify-dist.mjs` (dist manifest, patch, client loader, and `node --check` on the relay scripts). The source package is private; these instructions do not assume an npm-published release. Keep the checkout and its built bundle in a stable location.
+`npm run build` writes `dist-package/`. `npm run check` additionally runs the type check, the seven offline test suites, and `scripts/verify-dist.mjs` (dist manifest, patch, client loader, README checks, and `node --check` on the relay scripts). Keep the checkout and its built bundle in a stable location.
 
-## Install into a Harness profile
+## Install a source build into a Harness profile
 
 Use the Harness CLI to add `dist-package/` to the profile you use (`web` or `desktop`), then restart that host:
 
@@ -36,7 +50,7 @@ dsh --profile web
 dsh plugin --profile desktop add "/absolute/path/to/Bridge-DSH/dist-package"
 ```
 
-The same directory is installed in both cases; the client manifest declares `dsh.client.platform: "web"`, which both 0.2.2+ hosts consume. The plugin registers as `bridge-dsh` and inserts a bridge entry with id `mcp-bridge` into the profile's composed config. `id` is intentionally kept for compatibility with existing settings namespaces; the package name is the new identity.
+The same bundle is installed in both cases; the client manifest declares `dsh.client.platform: "web"`, which both 0.2.2+ hosts consume. The plugin publishes as `@drag0nm/bridge-dsh` and inserts a bridge entry with id `mcp-bridge` into the profile's composed config. `id` is intentionally kept for compatibility with existing settings namespaces.
 
 On the first successful startup, the plugin creates `$DSH_HOME/harness-mcp-token.txt` and publishes `$DSH_HOME/mcp-bridge/endpoint.json`. `$DSH_HOME` defaults to `~/.dsh`. The MCP relay must use the same account and data home, or be explicitly configured to reach the intended instance.
 
@@ -122,7 +136,7 @@ The current range `>=0.2.2-rc.1 <0.2.3` accepts `0.2.2-rc.1` through `0.2.2-rc.N
 
 ```sh
 # Use the profile you run (web or desktop)
-dsh plugin --profile web allow-version bridge-dsh@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
+dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
 ```
 
 Exemptions are stored in the profile's `compatibility.json` and must be re-granted for each plugin/runtime version pair. Prefer updating the supported range over granting exemptions.

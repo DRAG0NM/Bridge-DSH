@@ -31,7 +31,7 @@ DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断。�
 
   ```sh
   # 换成你使用的 profile（web 或 desktop）
-  dsh plugin --profile web allow-version bridge-dsh@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
+  dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.0 --dsh-version 0.2.2-rc.5 --accept-risk
   ```
 
   豁免按“精确插件版本 + 精确运行时版本”生效；任一版本变化后要重新授予。不要手改 profile 绕过检查。

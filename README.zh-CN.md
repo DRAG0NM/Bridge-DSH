@@ -2,12 +2,14 @@
   <img src="docs/images/zh-CN/banner.svg" alt="Bridge-DSH — DeepSeek Harness 可视化控制面板与 TLS 双向认证 MCP 桥接" width="100%">
 </p>
 
+<h1 align="center">Bridge-DSH</h1>
+
 <p align="center">
   <a href="README.md">English</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a>
 </p>
 
 <p align="center">
-  <img alt="版本" src="https://img.shields.io/badge/version-0.3.0-4D6BFE?style=flat-square&labelColor=1F2328">
+  <img alt="npm" src="https://img.shields.io/npm/v/@drag0nm/bridge-dsh?style=flat-square&color=4D6BFE&labelColor=1F2328">
   <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
   <img alt="支持端" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
   <img alt="MCP 工具" src="https://img.shields.io/badge/MCP%20tools-16-16A34A?style=flat-square&labelColor=1F2328">
@@ -18,7 +20,7 @@
 
 **Bridge-DSH** 在 DeepSeek Harness 右下角直接嵌了一套原生控制面板（设置、任务、诊断），并通过本地双向认证的 TLS 1.3 管道（`tls-pinned-v3`）对外暴露服务。模型路线、工作区和新建权限全部锁在控制面入口，网页端实时可观测队列、审批状态与自检结果，并支持单键取消、释放空闲句柄及跨重启续跑——同一份 `dist-package/` 产物同时适配 `web` 与 `desktop` 双端（`0.2.2+`）。
 
-## 核心能力矩阵
+## 功能亮点与核心能力
 
 <table>
   <tr>
@@ -80,38 +82,42 @@
   </tr>
 </table>
 
-## 快速上手
+## 快速开始与安装
 
-运行环境：Node.js **22.19+**、npm、Git，以及 DeepSeek Harness **0.2.2+**（`>=0.2.2-rc.1 <0.2.3`）。
+运行环境：Node.js **22.19+** 与 DeepSeek Harness **0.2.2+**（`>=0.2.2-rc.1 <0.2.3`）。直接通过 npm 安装预构建好的 [`@drag0nm/bridge-dsh`](https://www.npmjs.com/package/@drag0nm/bridge-dsh)：
+
+```sh
+# Web 版
+dsh plugin --profile web add @drag0nm/bridge-dsh
+
+# Desktop 桌面端（0.2.2+）
+dsh plugin --profile desktop add @drag0nm/bridge-dsh
+```
+
+重启 Harness（`dsh web` 或桌面端），随后把已安装插件目录下的 stdio 中转脚本注册进你的 MCP 客户端（若自定义了 `DSH_HOME`，将 `~/.dsh` 换成实际路径）：
+
+```sh
+# Claude Code（以 Web profile 为例）
+claude mcp add --transport stdio --scope user dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
+
+# Codex（以 Web profile 为例）
+codex mcp add dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
+```
+
+打开 Harness 右下角 **MCP** 胶囊确认开关已开启、选好默认工作区，并在客户端先调用 `harness_status`、`bridge_doctor` 与 `list_models` 确认连通后再派发任务。
+
+<details>
+<summary><b>从源码构建安装（可选）</b></summary>
 
 ```sh
 git clone https://github.com/DRAG0NM/Bridge-DSH.git
 cd Bridge-DSH
 npm ci
 npm run build
-```
-
-按你的宿主环境，将同一份 `dist-package/` 安装到对应 profile：
-
-```sh
-# Web 版
 dsh plugin --profile web add "/绝对路径/Bridge-DSH/dist-package"
-
-# Desktop 桌面端（0.2.2+）
-dsh plugin --profile desktop add "/绝对路径/Bridge-DSH/dist-package"
 ```
 
-重启 Harness（`dsh web` 或桌面端），随后把 stdio 中转脚本注册进你的 MCP 客户端：
-
-```sh
-# Claude Code
-claude mcp add --transport stdio --scope user dsh-harness -- node "/绝对路径/Bridge-DSH/dist-package/bin/stdio.mjs"
-
-# Codex
-codex mcp add dsh-harness -- node "/绝对路径/Bridge-DSH/dist-package/bin/stdio.mjs"
-```
-
-打开 Harness 右下角 **MCP** 胶囊确认开关已开启、选好默认工作区，并在客户端先调用 `harness_status`、`bridge_doctor` 与 `list_models` 确认连通后再派发任务。
+</details>
 
 ## 暴露的 16 个 MCP 工具
 
@@ -131,7 +137,7 @@ codex mcp add dsh-harness -- node "/绝对路径/Bridge-DSH/dist-package/bin/std
 
 </details>
 
-## 详细文档
+## 配置与详细文档
 
 - [安装与客户端接入](docs/installation.zh-CN.md)
 - [配置、模型锁定与权限边界](docs/configuration.zh-CN.md)

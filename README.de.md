@@ -2,12 +2,14 @@
   <img src="docs/images/de/banner.svg" alt="Bridge-DSH — Sichtbares Kontrollpanel und TLS-gesicherte MCP-Bridge für DeepSeek Harness" width="100%">
 </p>
 
+<h1 align="center">Bridge-DSH</h1>
+
 <p align="center">
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.fr.md">Français</a> · <b>Deutsch</b>
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-4D6BFE?style=flat-square&labelColor=1F2328">
+  <img alt="npm" src="https://img.shields.io/npm/v/@drag0nm/bridge-dsh?style=flat-square&color=4D6BFE&labelColor=1F2328">
   <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
   <img alt="Profile" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
   <img alt="MCP-Tools" src="https://img.shields.io/badge/MCP%20tools-16-16A34A?style=flat-square&labelColor=1F2328">
@@ -80,38 +82,42 @@ Wer Codearbeit von Claude Code oder Codex an eine externe Agenten-Laufzeit deleg
   </tr>
 </table>
 
-## Schnellstart
+## Schnellstart und Installation
 
-Voraussetzungen: Node.js **22.19+**, npm, Git und DeepSeek Harness **0.2.2+** (`>=0.2.2-rc.1 <0.2.3`).
+Voraussetzungen: Node.js **22.19+** und DeepSeek Harness **0.2.2+** (`>=0.2.2-rc.1 <0.2.3`). Installieren Sie das vorab gebaute Paket [`@drag0nm/bridge-dsh`](https://www.npmjs.com/package/@drag0nm/bridge-dsh) in das verwendete Harness-Profil (`web` oder `desktop`):
+
+```sh
+# Web-Profil
+dsh plugin --profile web add @drag0nm/bridge-dsh
+
+# Desktop-Profil (0.2.2+)
+dsh plugin --profile desktop add @drag0nm/bridge-dsh
+```
+
+Starten Sie Harness neu (`dsh web` oder die Desktop-App) und registrieren Sie das installierte stdio-Relay in Ihrem MCP-Client (passen Sie `~/.dsh` bei eigenem `DSH_HOME` an):
+
+```sh
+# Claude Code (Beispiel Web-Profil)
+claude mcp add --transport stdio --scope user dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
+
+# Codex (Beispiel Web-Profil)
+codex mcp add dsh-harness -- node "$HOME/.dsh/profiles/web/node_modules/@drag0nm/bridge-dsh/bin/stdio.mjs"
+```
+
+Öffnen Sie unten rechts in Harness die **MCP**-Pille, prüfen Sie den aktiven Schalter, wählen Sie einen Standard-Workspace und rufen Sie zunächst `harness_status`, `bridge_doctor` und `list_models` auf, um die Verbindung zu bestätigen, bevor Sie Aufgaben starten.
+
+<details>
+<summary><b>Aus den Quellen bauen (optional)</b></summary>
 
 ```sh
 git clone https://github.com/DRAG0NM/Bridge-DSH.git
 cd Bridge-DSH
 npm ci
 npm run build
-```
-
-Installieren Sie `dist-package/` in das Harness-Profil, das Sie verwenden (`web` oder `desktop`):
-
-```sh
-# Web-Profil
 dsh plugin --profile web add "/absoluter/pfad/Bridge-DSH/dist-package"
-
-# Desktop-Profil (0.2.2+)
-dsh plugin --profile desktop add "/absoluter/pfad/Bridge-DSH/dist-package"
 ```
 
-Starten Sie Harness neu (`dsh web` oder die Desktop-App) und registrieren Sie das stdio-Relay in Ihrem MCP-Client:
-
-```sh
-# Claude Code
-claude mcp add --transport stdio --scope user dsh-harness -- node "/absoluter/pfad/Bridge-DSH/dist-package/bin/stdio.mjs"
-
-# Codex
-codex mcp add dsh-harness -- node "/absoluter/pfad/Bridge-DSH/dist-package/bin/stdio.mjs"
-```
-
-Öffnen Sie unten rechts in Harness die **MCP**-Pille, prüfen Sie den aktiven Schalter, wählen Sie einen Standard-Workspace und rufen Sie zunächst `harness_status`, `bridge_doctor` und `list_models` auf, um die Verbindung zu bestätigen, bevor Sie Aufgaben starten.
+</details>
 
 ## Die 16 bereitgestellten MCP-Tools
 
@@ -131,7 +137,7 @@ codex mcp add dsh-harness -- node "/absoluter/pfad/Bridge-DSH/dist-package/bin/s
 
 </details>
 
-## Dokumentation
+## Konfiguration und Dokumentation
 
 - [Installation und Client-Einrichtung (EN)](docs/installation.md) · [安装与客户端接入 (简中)](docs/installation.zh-CN.md)
 - [Konfiguration, Modellsperren und Berechtigungen (EN)](docs/configuration.md) · [配置与权限边界 (简中)](docs/configuration.zh-CN.md)

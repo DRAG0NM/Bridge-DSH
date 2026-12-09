@@ -1,10 +1,11 @@
 {
-  "name": "bridge-dsh",
+  "name": "@drag0nm/bridge-dsh",
   "version": "0.3.0",
   "description": "Visible delegation control panel and TLS-pinned MCP bridge for DeepSeek Harness (Web & Desktop): drive Harness agents from Claude Code or Codex with model, provider, workspace, permission, and archive controls.",
   "private": true,
   "type": "module",
   "license": "MIT",
+  "author": "DRAG0NM",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/DRAG0NM/Bridge-DSH.git"
@@ -12,12 +13,16 @@
   "bugs": {
     "url": "https://github.com/DRAG0NM/Bridge-DSH/issues"
   },
-  "homepage": "https://github.com/DRAG0NM/Bridge-DSH#readme",
+  "homepage": "https://www.npmjs.com/package/@drag0nm/bridge-dsh",
   "keywords": [
     "deepseek-harness",
     "dsh",
     "dsh-plugin",
     "mcp",
+    "mcp-server",
+    "claude-code",
+    "codex",
+    "ai-agent",
     "web",
     "desktop"
   ],
@@ -31,6 +36,7 @@
     "test": "node build.mjs && node tests/smoke.mjs && node tests/units.mjs && node tests/regression.mjs && node tests/pipe-security.mjs && node tests/recheck.mjs && node tests/maintenance.mjs && node tests/toolbar-inspect.mjs",
     "check": "npm run typecheck && npm run build && npm test && node scripts/verify-dist.mjs",
     "verify:dist": "node scripts/verify-dist.mjs",
+    "publish:dist": "npm run check && pnpm --dir dist-package publish --access public",
     "test:regression": "node tests/regression.mjs",
     "test:units": "node tests/units.mjs",
     "test:pipe": "node tests/pipe-security.mjs",

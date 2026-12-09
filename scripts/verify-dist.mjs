@@ -43,10 +43,14 @@ for (const peer of ['@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-llm', '@deepseek
 }
 
 const patch = await text(`${dist}cordis.patch.yml`)
+const escapedName = source.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 check(/^\s*- id: mcp-bridge\s*$/m.test(patch), 'dist cordis.patch.yml keeps id: mcp-bridge')
-check(new RegExp(`^\\s*name: ${source.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'm').test(patch), 'dist cordis.patch.yml name matches package name')
+check(new RegExp(`^\\s*name:\\s*(?:${escapedName}|'${escapedName}'|"${escapedName}")\\s*$`, 'm').test(patch), 'dist cordis.patch.yml name matches package name')
+check(manifest.publishConfig?.access === 'public', 'dist publishConfig.access is public', manifest.publishConfig?.access)
+check(manifest.bin?.['bridge-dsh-stdio'] === './bin/stdio.mjs', 'dist bin exposes bridge-dsh-stdio')
+check(Array.isArray(manifest.keywords) && manifest.keywords.includes('dsh-plugin'), 'dist keywords include dsh-plugin')
 
-for (const file of ['lib/index.js', 'lib/client.js', 'bin/stdio.mjs', 'bin/pipe-tls.mjs']) {
+for (const file of ['lib/index.js', 'lib/client.js', 'bin/stdio.mjs', 'bin/pipe-tls.mjs', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) {
   check(await exists(`${dist}${file}`), `dist ${file} exists`)
 }
 const client = await text(`${dist}lib/client.js`)
@@ -78,6 +82,8 @@ for (const [docName, locale] of readmeLocales) {
   const prose = raw.replace(/```[\s\S]*?```/g, '')
   check(!/\{\{[^{}\s]+\}\}|\b(?:TODO|TBD|FIXME)\b/.test(prose), `${docName} has no placeholders`)
   check(!raw.includes('dsh-mcp-bridge-web'), `${docName} has no stale package name`)
+  check(raw.includes(source.name), `${docName} names package ${source.name}`)
+  check(/^#\s+.+/m.test(raw) || /<h1\b[^>]*>[^<]*\S[\s\S]*?<\/h1>/i.test(raw), `${docName} has an H1 heading`)
   check(raw.includes(`MCP%20tools-${registeredTools.length}`), `${docName} badge matches ${registeredTools.length} MCP tools`)
   const missingTools = registeredTools.filter(name => !raw.includes(name))
   check(missingTools.length === 0, `${docName} lists all registered tools`, missingTools.join(', '))
