@@ -1089,13 +1089,230 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   interface BridgeCommand {
     id: string
     at: number
-    action: 'delete-session' | 'manage-sessions' | 'cleanup-now'
+    action: 'delete-session' | 'manage-sessions' | 'cleanup-now' | 'inspect-status' | 'cancel-task' | 'release-session'
     sessionId?: string
+    taskId?: string
+    taskLimit?: number
+    includeHistory?: boolean
     workspace?: string
     manageAction?: BatchAction
     filter?: BatchFilter
     confirm?: boolean
     previewToken?: string
+  }
+
+  type InspectStatusResult = {
+    fetchedAt: number
+    counts: {
+      total: number
+      active: number
+      queued: number
+      running: number
+      waitingApproval: number
+      retriedActive: number
+      interrupted: number
+      failed: number
+      ownedIdle: number
+      ownedTotal: number
+    }
+    tasks: ReturnType<typeof inspectTask>[]
+    ownedSessions: Awaited<ReturnType<typeof inspectOwnedSessions>>
+    doctor: Awaited<ReturnType<typeof inspectDoctor>>
+  }
+
+  function preview(value: string, limit: number): string {
+    const line = value.trim().replace(/\s+/g, ' ')
+    if (line.length <= limit) return line
+    const characters = Array.from(line)
+    return characters.length <= limit ? line : characters.slice(0, limit - 1).join('') + '…'
+  }
+
+  function inspectTask(record: StoredTask, fetchedAt: number) {
+    const active = ACTIVE.includes(record.status)
+    const hasRuntime = runtimes.has(record.id)
+    const { steps, toolCalls, lastTool, lastText, lastActivityAt, pendingApproval } = record.progress
+    return {
+      taskId: record.id,
+      status: record.status,
+      settling: record.status === 'cancelled' && hasRuntime,
+      cancellable: active && hasRuntime,
+      taskPreview: preview(record.task, 96),
+      sessionId: record.sessionId,
+      workspaceTitle: record.workspace?.title,
+      provider: record.provider,
+      model: record.model,
+      reasoningEffort: record.reasoningEffort,
+      createdAt: record.createdAt,
+      startedAt: record.startedAt,
+      finishedAt: record.finishedAt,
+      idleSec: active ? Math.max(0, Math.round((fetchedAt - lastActivityAt) / 1000)) : undefined,
+      transportRetries: record.transportRetries ?? 0,
+      durability: record.durability,
+      progress: {
+        steps, toolCalls, lastTool, lastActivityAt,
+        lastTextPreview: lastText === undefined ? undefined : preview(lastText, 120),
+        pendingApproval: pendingApproval && {
+          toolName: pendingApproval.toolName,
+          reason: pendingApproval.reason === undefined ? undefined : preview(pendingApproval.reason, 120),
+        },
+      },
+      summary: active ? describeProgress(record) : undefined,
+      error: record.error === undefined ? undefined : preview(record.error, 160),
+    }
+  }
+
+  async function inspectOwnedSessions() {
+    const details = await Promise.all([...owned].reverse().map(async ([id, handle]) => {
+      const [title, activity] = await Promise.all([
+        sessionTitle(id).catch(() => undefined),
+        files.activity(id).catch(() => undefined),
+      ])
+      return { id, handle, title: title ?? id, updatedAt: activity?.updatedAt }
+    }))
+    const busyIds = busySessions()
+    const workspaces = registry().list()
+    return details.filter(({ id, handle }) => owned.get(id) === handle).map(({ id, title, updatedAt }) => {
+      const liveStatus = c.agents.get(SessionId(id))?.status ?? null
+      const busy = busyIds.has(id) || liveStatus === 'running'
+      return {
+        sessionId: id,
+        title,
+        workspaceTitle: workspaces.find(workspace => workspace.sessionIds.includes(id))?.title,
+        liveStatus,
+        busy,
+        releasable: !busy,
+        updatedAt,
+      }
+    })
+  }
+
+  function doctorReport() {
+    return collectDoctorReport({
+      enabled: config.enabled.get(),
+      pipePath: config.pipePath || defaultPipePath(),
+      httpEnabled: config.httpEnabled,
+      httpEndpoint: endpoint.http,
+      endpointFile,
+      tokenFile: config.authTokenFile || join(dshHome(), 'harness-mcp-token.txt'),
+      dshHome: dshHome(),
+      sessionsRoot: c.sessionPersistence?.root,
+      startupError,
+      storageError: taskStore.error,
+      readyState,
+      requireStorageRoot,
+      ledgerEntries: () => ledger.entries(),
+      liveAgentIds: () => (c.agents?.list?.() ?? []).map((a: any) => String(a.id)),
+      ownedIds: () => [...owned.keys()],
+      tasks: () => taskStore.records.values(),
+      catalog,
+      approvalAvailable: typeof c.get('approval')?.effectivePolicy === 'function',
+      permissionPresetsAvailable: typeof c.get('permissionPresets')?.current === 'function',
+      defaultPreset: c.get('permissionPresets')?.defaultPreset ?? null,
+      pendingDeletes: pendingDiagnostics,
+    })
+  }
+
+  async function inspectDoctor() {
+    const [report, token] = await Promise.all([doctorReport(), tokenReady.catch(() => undefined)])
+    const { storage, transport, models, services, pendingDeletes } = report
+    const paths = new Map<string, string>()
+    for (const [path, label] of [
+      [storage.dshHome, '<dsh-home>'],
+      [storage.sessionsRoot, '<sessions-root>'],
+      [transport.pipePath, '<pipe>'],
+      [transport.endpointFile, '<endpoint.json>'],
+      [transport.tokenFile, '<token-file>'],
+    ] as const) {
+      if (!path) continue
+      paths.set(path, label)
+      paths.set(resolve(path), label)
+    }
+    const windows = process.platform === 'win32'
+    const escapePattern = (value: string) => value.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&')
+    const replacements = [...paths].sort(([a], [b]) => b.length - a.length).map(([path, label]) => {
+      const pattern = windows ? path.split(/[\\/]/).map(escapePattern).join('[\\\\/]') : escapePattern(path)
+      return { pattern: new RegExp(pattern, windows ? 'gi' : 'g'), label }
+    })
+    const secret = token?.toString()
+    function redact(value: string): string {
+      for (const { pattern, label } of replacements) value = value.replace(pattern, label)
+      if (secret) value = value.replaceAll(secret, '<token>')
+      // Diagnostics from external services can mention paths outside the configured roots.
+      return value
+        .replace(/(['"\x60])(?:[A-Za-z]:[\\/]|\\\\|\/(?!\/))[^'"\x60\r\n]*\1/g, '$1<path>$1')
+        .replace(/(^|[\s(：])(?:[A-Za-z]:[\\/]|\\\\|\/(?!\/))[^\s'"\x60),;]+/g, '$1<path>')
+    }
+    const redactOptional = (value?: string) => value === undefined ? undefined : redact(value)
+    return {
+      status: report.status,
+      issues: report.issues.map(redact),
+      enabled: report.enabled,
+      readyState: report.readyState,
+      startupError: report.startupError === null ? null : redact(report.startupError),
+      storageError: report.storageError === null ? null : redact(report.storageError),
+      storage: {
+        rootValid: storage.rootValid,
+        rootError: redactOptional(storage.rootError),
+        sessionsRootConfigured: storage.sessionsRoot !== null,
+      },
+      transport: {
+        pipeConfigured: !!transport.pipePath,
+        endpointReadable: transport.endpointReadable,
+        tokenPresent: transport.tokenPresent,
+        tokenError: redactOptional(transport.tokenError),
+        httpEnabled: transport.httpEnabled,
+        httpEndpoint: redactOptional(transport.httpEndpoint),
+      },
+      sessions: report.sessions,
+      models: {
+        ok: models.ok,
+        providers: models.providers,
+        models: models.models,
+        failedProviders: models.failedProviders.map(({ id, name, message }) => ({ id: redact(id), name: redact(name), message: redact(message) })),
+        error: redactOptional(models.error),
+      },
+      services: {
+        approvalAvailable: services.approvalAvailable,
+        permissionPresetsAvailable: services.permissionPresetsAvailable,
+        defaultPreset: services.defaultPreset === null ? null : redact(services.defaultPreset),
+      },
+      pendingDeletes: {
+        state: pendingDeletes.state,
+        count: pendingDeletes.count,
+        processing: pendingDeletes.processing,
+        error: redactOptional(pendingDeletes.error),
+      },
+    }
+  }
+
+  async function inspectStatus(taskLimit: number, includeHistory: boolean): Promise<InspectStatusResult> {
+    const [doctor, ownedSessions] = await Promise.all([inspectDoctor(), inspectOwnedSessions()])
+    const fetchedAt = Date.now()
+    const records = [...taskStore.records.values()]
+    const active = records.filter(record => ACTIVE.includes(record.status))
+    const countStatus = (status: StoredTask['status']) => records.filter(record => record.status === status).length
+    const rank: Partial<Record<StoredTask['status'], number>> = { waiting_approval: 3, running: 2, queued: 1 }
+    return {
+      fetchedAt,
+      counts: {
+        total: records.length,
+        active: active.length,
+        queued: countStatus('queued'),
+        running: countStatus('running'),
+        waitingApproval: countStatus('waiting_approval'),
+        retriedActive: active.filter(record => (record.transportRetries ?? 0) > 0).length,
+        interrupted: countStatus('interrupted'),
+        failed: countStatus('failed'),
+        ownedIdle: ownedSessions.filter(session => !session.busy).length,
+        ownedTotal: ownedSessions.length,
+      },
+      tasks: (includeHistory ? records : active)
+        .sort((a, b) => (rank[b.status] ?? 0) - (rank[a.status] ?? 0) || b.createdAt - a.createdAt)
+        .slice(0, taskLimit)
+        .map(record => inspectTask(record, fetchedAt)),
+      ownedSessions,
+      doctor,
+    }
   }
 
   async function writeBack(patch: Record<string, string>) {
@@ -1127,6 +1344,36 @@ export function apply(ctx: Context, config: BridgeConfig): void {
         if (days <= 0) throw new Error('AUTO_ARCHIVE_DISABLED: 自动归档已关闭（0 天）')
         return cleanupOldSessions(days)
       }
+      case 'inspect-status': {
+        await ready.catch(() => undefined)
+        const limit = command.taskLimit
+        const taskLimit = typeof limit === 'number' && Number.isFinite(limit)
+          ? Math.min(30, Math.max(1, Math.floor(limit)))
+          : 15
+        return inspectStatus(taskLimit, command.includeHistory !== false)
+      }
+      case 'cancel-task': {
+        if (typeof command.taskId !== 'string' || !command.taskId.trim()) throw new Error('缺少 taskId')
+        await ready.catch(() => undefined)
+        const record = taskStore.records.get(command.taskId.trim())
+        if (!record) throw new Error('TASK_NOT_FOUND: 任务不存在或已过期')
+        const cancelled = ACTIVE.includes(record.status)
+        if (cancelled) {
+          runtimes.get(record.id)?.cancel?.()
+          await durable(record)
+        }
+        return {
+          taskId: record.id,
+          cancelled,
+          status: record.status,
+          settling: runtimes.has(record.id),
+          ...(cancelled ? {} : { reason: 'already-terminal' }),
+        }
+      }
+      case 'release-session':
+        if (typeof command.sessionId !== 'string' || !command.sessionId.trim()) throw new Error('缺少 sessionId')
+        await ready.catch(() => undefined)
+        return releaseSession(command.sessionId.trim())
       default:
         throw new Error(`未知命令 ${(command as { action?: string }).action}`)
     }
@@ -1246,30 +1493,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     server.tool('bridge_doctor', '运行只读健康自检：核查存储根目录、管道/令牌、账本与 live 会话状态、模型目录与服务依赖（不输出密钥）', {}, async () => {
       try {
         await ready.catch(() => undefined)
-        const report = await collectDoctorReport({
-          enabled: config.enabled.get(),
-          pipePath: config.pipePath || defaultPipePath(),
-          httpEnabled: config.httpEnabled,
-          httpEndpoint: endpoint.http,
-          endpointFile,
-          tokenFile: config.authTokenFile || join(dshHome(), 'harness-mcp-token.txt'),
-          dshHome: dshHome(),
-          sessionsRoot: c.sessionPersistence?.root,
-          startupError,
-          storageError: taskStore.error,
-          readyState,
-          requireStorageRoot,
-          ledgerEntries: () => ledger.entries(),
-          liveAgentIds: () => (c.agents?.list?.() ?? []).map((a: any) => String(a.id)),
-          ownedIds: () => [...owned.keys()],
-          tasks: () => taskStore.records.values(),
-          catalog,
-          approvalAvailable: typeof c.get('approval')?.effectivePolicy === 'function',
-          permissionPresetsAvailable: typeof c.get('permissionPresets')?.current === 'function',
-          defaultPreset: c.get('permissionPresets')?.defaultPreset ?? null,
-          pendingDeletes: pendingDiagnostics,
-        })
-        return text(report)
+        return text(await doctorReport())
       } catch (error) {
         return failure(error instanceof Error ? error.message : String(error))
       }

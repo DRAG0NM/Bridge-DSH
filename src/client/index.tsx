@@ -21,6 +21,8 @@ import { useEffect, useRef, useState } from 'react'
 import { STYLE } from './style.ts'
 import { CleanupSection, type BatchAction, type BatchFilter } from './cleanup.tsx'
 import { SettingsSync } from './settings-sync.ts'
+import { TasksPanel, type CancelTaskResult, type InspectStatusResult, type ReleaseSessionResult } from './tasks-panel.tsx'
+import { DoctorPanel } from './doctor-panel.tsx'
 import { PERMISSION_PRESETS, type NewSessionPermission } from '../permissions.ts'
 
 const NS = 'mcp-bridge'
@@ -64,8 +66,11 @@ interface BridgeState {
 interface WorkspaceRow { workspaceId: string; title: string; path: string }
 
 interface Command {
-  action: 'delete-session' | 'manage-sessions' | 'cleanup-now'
+  action: 'delete-session' | 'manage-sessions' | 'cleanup-now' | 'inspect-status' | 'cancel-task' | 'release-session'
   sessionId?: string
+  taskId?: string
+  taskLimit?: number
+  includeHistory?: boolean
   workspace?: string
   manageAction?: BatchAction
   filter?: BatchFilter
@@ -283,6 +288,13 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
   const workspaces = useWorkspaces?.(s => s.items) ?? []
   const [open, setOpen] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
+  const [tab, setTab] = useState<'settings' | 'tasks' | 'doctor'>('settings')
+  const [inspect, setInspect] = useState<InspectStatusResult | null>(null)
+  const [inspecting, setInspecting] = useState(false)
+  const [inspectError, setInspectError] = useState<string | null>(null)
+  const inspectInFlight = useRef(false)
+  const inspectPending = useRef(false)
+  const inspectedAt = useRef(0)
   const root = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -298,6 +310,91 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
       document.removeEventListener('keydown', onKey)
     }
   }, [open])
+
+  // One `inspect-status` at a time: timer ticks that land on an in-flight request
+  // are dropped, while explicit refresh / post-action refreshes queue one more.
+  const inspectNow = async () => {
+    if (inspectInFlight.current) {
+      inspectPending.current = true
+      return
+    }
+    if (document.visibilityState === 'hidden') return
+    inspectInFlight.current = true
+    setInspecting(true)
+    try {
+      const result: InspectStatusResult = await sendCommand({ action: 'inspect-status', taskLimit: 15, includeHistory: true })
+      setInspect(result)
+      inspectedAt.current = Date.now()
+      setInspectError(null)
+    } catch (cause) {
+      setInspectError(message(cause))
+    } finally {
+      inspectInFlight.current = false
+      setInspecting(false)
+      if (inspectPending.current) {
+        inspectPending.current = false
+        void inspectNow()
+      }
+    }
+  }
+
+  const inspectLatest = useRef<() => void>(() => {})
+  useEffect(() => { inspectLatest.current = () => { void inspectNow() } })
+
+  const activeCount = inspect?.counts.active ?? 0
+  const waitingApproval = inspect?.counts.waitingApproval ?? 0
+  const doctorStatus = inspect?.doctor.status
+
+  // Seed the pill counters once on mount; hidden documents skip network work.
+  useEffect(() => {
+    if (document.visibilityState !== 'hidden') inspectLatest.current()
+  }, [])
+
+  // Opening a data tab refreshes immediately unless a snapshot is under 1.5s old.
+  useEffect(() => {
+    if (!open || tab === 'settings') return
+    if (Date.now() - inspectedAt.current < 1500) return
+    inspectLatest.current()
+  }, [open, tab])
+
+  useEffect(() => {
+    if (!open) return
+    if (tab === 'settings' && activeCount === 0) return
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'hidden') return
+      inspectLatest.current()
+    }, 4000)
+    return () => { clearInterval(timer) }
+  }, [open, tab, activeCount])
+
+  // With the panel closed, keep a slow refresh only while tasks are active.
+  useEffect(() => {
+    if (open || activeCount === 0) return
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'hidden') return
+      inspectLatest.current()
+    }, 15000)
+    return () => { clearInterval(timer) }
+  }, [open, activeCount])
+
+  const refreshInspect = () => { void inspectNow() }
+  const cancelTask = async (taskId: string) => {
+    const result: CancelTaskResult = await sendCommand({ action: 'cancel-task', taskId })
+    void inspectNow()
+    return result
+  }
+  const releaseSession = async (sessionId: string) => {
+    const result: ReleaseSessionResult = await sendCommand({ action: 'release-session', sessionId })
+    void inspectNow()
+    return result
+  }
+  const badge = waitingApproval > 0
+    ? { text: `待审批 ${waitingApproval}`, tone: 'warn' as const }
+    : activeCount > 0
+      ? { text: `运行 ${activeCount}`, tone: 'run' as const }
+      : doctorStatus === 'error'
+        ? { text: '异常', tone: 'error' as const }
+        : null
 
   const fallback = catalog?.default
   const enabled = settings?.enabled ?? false
@@ -344,6 +441,30 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
               <span>{enabled ? '已开启' : '已关闭'}</span>
             </label>
           </div>
+
+          <div className="dmb-tabs dmb-tabs-3" role="tablist" aria-label="MCP 桥接视图">
+            <button type="button" role="tab" aria-selected={tab === 'settings'}
+              className={tab === 'settings' ? 'dmb-tab dmb-tab-on' : 'dmb-tab'} onClick={() => setTab('settings')}>设置</button>
+            <button type="button" role="tab" aria-selected={tab === 'tasks'}
+              className={tab === 'tasks' ? 'dmb-tab dmb-tab-on' : 'dmb-tab'} onClick={() => setTab('tasks')}>
+              任务
+              {activeCount > 0 && (
+                <span className={waitingApproval > 0 ? 'dmb-tab-badge dmb-tab-badge-warn' : 'dmb-tab-badge'}
+                  title={waitingApproval > 0 ? `待审批 ${waitingApproval}` : `活跃 ${activeCount}`}>{activeCount}</span>
+              )}
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'doctor'}
+              className={tab === 'doctor' ? 'dmb-tab dmb-tab-on' : 'dmb-tab'} onClick={() => setTab('doctor')}>
+              诊断
+              {doctorStatus !== undefined && doctorStatus !== 'ok' && (
+                <span className={doctorStatus === 'error' ? 'dmb-tab-dot dmb-tab-dot-error' : 'dmb-tab-dot dmb-tab-dot-warn'}
+                  title={doctorStatus === 'error' ? '自检异常' : '自检需关注'} />
+              )}
+            </button>
+          </div>
+
+          {tab === 'settings' && (
+            <>
 
           <div className="dmb-strip">
             <span className="dmb-chip">{routeBadge}</span>
@@ -495,6 +616,16 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
               <button type="button" className="dmb-link" onClick={reload}>重试</button>
             </div>
           )}
+            </>
+          )}
+
+          {tab === 'tasks' && (
+            <TasksPanel status={inspect} loading={inspecting} error={inspectError}
+              onRefresh={refreshInspect} onCancel={cancelTask} onRelease={releaseSession} />
+          )}
+          {tab === 'doctor' && (
+            <DoctorPanel doctor={inspect?.doctor ?? null} loading={inspecting} error={inspectError} onRefresh={refreshInspect} />
+          )}
         </div>
       )}
       <button type="button" className={enabled ? 'dmb-pill dmb-pill-on' : 'dmb-pill'} aria-expanded={open}
@@ -504,6 +635,12 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
         <span>MCP</span>
         <span className="dmb-sep" aria-hidden="true">·</span>
         <span className="dmb-summary">{mode === 'single' ? summary : `供应商 ${summary}`}</span>
+        {badge && (
+          <span className={`dmb-pill-badge dmb-pill-badge-${badge.tone}`}>
+            {badge.tone === 'warn' && <span className="dmb-pill-badge-dot dmb-dot-pulse" aria-hidden="true" />}
+            {badge.text}
+          </span>
+        )}
         {saving && <span className="dmb-spin" aria-label="保存中" />}
       </button>
     </div>

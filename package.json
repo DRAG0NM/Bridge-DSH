@@ -28,7 +28,7 @@
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc -p .",
-    "test": "node build.mjs && node tests/smoke.mjs && node tests/units.mjs && node tests/regression.mjs && node tests/pipe-security.mjs && node tests/recheck.mjs && node tests/maintenance.mjs",
+    "test": "node build.mjs && node tests/smoke.mjs && node tests/units.mjs && node tests/regression.mjs && node tests/pipe-security.mjs && node tests/recheck.mjs && node tests/maintenance.mjs && node tests/toolbar-inspect.mjs",
     "check": "npm run typecheck && npm run build && npm test && node scripts/verify-dist.mjs",
     "verify:dist": "node scripts/verify-dist.mjs",
     "test:regression": "node tests/regression.mjs",
