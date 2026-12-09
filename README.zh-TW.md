@@ -151,3 +151,13 @@ dsh plugin --profile web add "/絕對路徑/Bridge-DSH/dist-package"
 ## 授權條款
 
 [MIT](LICENSE)。第三方與內建相依授權詳見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+## DRAG0NM 的更多專案
+
+- [Pare-DSH](https://github.com/DRAG0NM/Pare-DSH) —— DeepSeek Harness 外掛，將 Pare 的唯讀 AI 磁碟調查與需逐次核准的可撤回隔離清理接入 DSH。
+- [Protean-DSH](https://github.com/DRAG0NM/Protean-DSH) —— 以資料定義電路設計：整合原理圖、網表與 ERC 檢查引擎，為 DeepSeek Harness 代理提供原生 EDA 工作流程。
+- [Matlab-DSH](https://github.com/DRAG0NM/Matlab-DSH) —— 在 DeepSeek Harness 中於本機執行 MATLAB / GNU Octave，或控制已登入的 MATLAB Online 工作階段。
+- [astro-theme-interleaf](https://github.com/DRAG0NM/astro-theme-interleaf) —— 著重安靜閱讀體驗、精緻排版與克制日式美學的 Astro 多語言部落格主題。
+- [Pare](https://github.com/DRAG0NM/Pare) —— 面向 Windows 的獨立桌面版與 CLI AI 磁碟調查工具，提供可審查的清理方案與可撤回的隔離區。
+- [heartwork](https://github.com/DRAG0NM/heartwork) —— 以個人基線對照的本地優先健康畫布，內建經證據門控的 AI 教練。
+- [SiteMind](https://github.com/DRAG0NM/SiteMind) —— 面向設施資產的認知型多代理，將手冊、SOP、費率表與工單轉化為可溯源的決策。

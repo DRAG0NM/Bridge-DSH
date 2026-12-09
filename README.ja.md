@@ -151,3 +151,13 @@ dsh plugin --profile web add "/absolute/path/to/Bridge-DSH/dist-package"
 ## ライセンス
 
 [MIT](LICENSE)。サードパーティおよび同梱依存ライセンスは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) に記載しています。
+
+## DRAG0NM の他のプロジェクト
+
+- [Pare-DSH](https://github.com/DRAG0NM/Pare-DSH) —— Pare の読み取り専用 AI ディスク調査と、承認を挟む元に戻せる隔離クリーンアップを DSH に組み込む DeepSeek Harness プラグイン。
+- [Protean-DSH](https://github.com/DRAG0NM/Protean-DSH) —— 回路設計をデータとして扱う：回路図、ネットリスト、ERC エンジンを一体化し、DeepSeek Harness のエージェントにネイティブな EDA ワークフローを提供。
+- [Matlab-DSH](https://github.com/DRAG0NM/Matlab-DSH) —— DeepSeek Harness から MATLAB / GNU Octave をローカルで実行するか、サインイン済みの MATLAB Online セッションを操作。
+- [astro-theme-interleaf](https://github.com/DRAG0NM/astro-theme-interleaf) —— 静かな読書体験、洗練されたタイポグラフィ、控えめな和の美学を重視した Astro 製の多言語ブログテーマ。
+- [Pare](https://github.com/DRAG0NM/Pare) —— Windows 向けの独立デスクトップ版と CLI を備えた AI ディスク調査ツール。レビュー可能なクリーンアップ計画と元に戻せる隔離を提供。
+- [heartwork](https://github.com/DRAG0NM/heartwork) —— 個人のベースラインと比較するローカルファーストの健康キャンバス。エビデンスに基づくゲート付き AI コーチを内蔵。
+- [SiteMind](https://github.com/DRAG0NM/SiteMind) —— 施設・資産向けの認知型マルチエージェント。マニュアル、SOP、料金表、作業指示書を来歴付きの意思決定に変換。
