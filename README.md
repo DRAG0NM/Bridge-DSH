@@ -16,7 +16,7 @@
 
 Bridge-DSH exposes DeepSeek Harness agents to Claude Code, Codex, and other MCP clients over a local TLS-pinned pipe, paired with an in-app bottom-right toolbar where you lock the provider, model, workspace, and new-session permissions.
 
-Originally ported from [FishCityBee/dsh-mcp-bridge](https://github.com/FishCityBee/dsh-mcp-bridge) (MIT), it targets DeepSeek Harness **0.2.2+** (`engines.dsh >=0.2.2-rc.1 <0.2.3`) with one bundle for both the `web` and `desktop` profiles.
+Built for DeepSeek Harness **0.2.2+** (`engines.dsh >=0.2.2-rc.1 <0.2.3`), it ships as one bundle for both the `web` and `desktop` profiles.
 
 > Third-party project, not affiliated with DeepSeek, Anthropic, or OpenAI. Harness APIs and MCP clients still change between releases; check the compatibility notes before upgrading.
 
@@ -102,4 +102,4 @@ Historical records from the 0.2.x desktop baseline remain in Chinese: [audit-202
 
 ## License
 
-[MIT](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for upstream attribution and bundled dependency notices.
+[MIT](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party and bundled dependency notices.

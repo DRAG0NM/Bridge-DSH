@@ -16,7 +16,7 @@
 
 Bridge-DSH 把 DeepSeek Harness 智能体通过本地 TLS 双向认证管道接给 Claude Code、Codex 等 MCP 客户端，并在 Harness 右下角放了一个控制浮窗，用来锁定供应商、模型、默认工作区和新会话权限。
 
-项目基于 [FishCityBee/dsh-mcp-bridge](https://github.com/FishCityBee/dsh-mcp-bridge)（MIT）移植并继续演进，面向 DeepSeek Harness **0.2.2+**（`engines.dsh >=0.2.2-rc.1 <0.2.3`），同一份构建产物直接适配 `web` 与 `desktop` 两个 profile。
+面向 DeepSeek Harness **0.2.2+**（`engines.dsh >=0.2.2-rc.1 <0.2.3`），同一份构建产物同时适配 `web` 与 `desktop` 两个 profile。
 
 > 第三方非官方项目，与 DeepSeek、Anthropic、OpenAI 无隶属关系。Harness 插件接口仍在预览迭代中，升级前请核对兼容范围。
 
@@ -102,4 +102,4 @@ codex mcp add dsh-harness -- node "/绝对路径/Bridge-DSH/dist-package/bin/std
 
 ## 许可证
 
-[MIT](LICENSE)。上游版权归属与内置依赖许可详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+[MIT](LICENSE)。第三方与内置依赖许可详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

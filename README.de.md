@@ -16,7 +16,7 @@
 
 Bridge-DSH verbindet DeepSeek-Harness-Agenten über eine lokale, TLS-gepinnte Pipe mit Claude Code, Codex und anderen MCP-Clients. Eine schwebende Steuerung unten rechts in Harness legt Provider, Modell, Standard-Workspace und Berechtigungen für neue Sitzungen fest.
 
-Ursprünglich aus [FishCityBee/dsh-mcp-bridge](https://github.com/FishCityBee/dsh-mcp-bridge) (MIT) portiert, zielt das Projekt auf DeepSeek Harness **0.2.2+** (`engines.dsh >=0.2.2-rc.1 <0.2.3`) und unterstützt mit einem gemeinsamen Paket sowohl das `web`- als auch das `desktop`-Profil.
+Entwickelt für DeepSeek Harness **0.2.2+** (`engines.dsh >=0.2.2-rc.1 <0.2.3`), unterstützt das Projekt mit einem gemeinsamen Paket sowohl das `web`- als auch das `desktop`-Profil.
 
 > Inoffizielles Drittanbieter-Projekt ohne Verbindung zu DeepSeek, Anthropic oder OpenAI. Harness-Schnittstellen können sich zwischen Releases ändern; prüfen Sie vor Updates die Kompatibilitätshinweise.
 
@@ -100,4 +100,4 @@ codex mcp add dsh-harness -- node "/absoluter/pfad/Bridge-DSH/dist-package/bin/s
 
 ## Lizenz
 
-[MIT](LICENSE). Upstream-Hinweise und Abhängigkeitslizenzen stehen in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). Drittanbieter- und Abhängigkeitslizenzen stehen in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
