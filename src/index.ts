@@ -239,9 +239,12 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   let unloading = false
   /** A record is live until no runtime is draining it, even after it turns terminal. */
   const isLive = (record: StoredTask) => ACTIVE.includes(record.status) || runtimes.has(record.id)
-  const busySessions = (exceptTaskId?: string) => new Set([
-    ...[...taskStore.records.values()].filter(r => ACTIVE.includes(r.status) && r.sessionId && r.id !== exceptTaskId).map(r => r.sessionId!),
-    ...[...runtimes.entries()].filter(([id]) => id !== exceptTaskId).flatMap(([, r]) => r.sessionId ? [r.sessionId] : []),
+  // Queued work reserves a handle, but only the admitted task owns execution.
+  const executingSessions = new Map<string, string>() // sessionId -> taskId
+  const reservedSessions = () => new Set([
+    ...executingSessions.keys(),
+    ...[...taskStore.records.values()].filter(r => ACTIVE.includes(r.status) && r.sessionId).map(r => r.sessionId!),
+    ...[...runtimes.values()].flatMap(r => r.sessionId ? [r.sessionId] : []),
   ])
   const semaphore = new Semaphore(() => config.maxConcurrentTasks)
 
@@ -347,7 +350,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   function remember(id: string, handle: Owned) {
     owned.delete(id)
     owned.set(id, handle)
-    const busy = busySessions()
+    const busy = reservedSessions()
     for (const [candidate, old] of owned) {
       if (owned.size <= MAX_OWNED_AGENTS) break
       if (candidate === id || busy.has(candidate)) continue
@@ -432,10 +435,11 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     return handle.agent
   }
 
-  async function continueAgent(id: string, selection: Selection, mode: SelectionSettings['approvalMode'], signal: AbortSignal, taskId?: string) {
+  async function continueAgent(id: string, selection: Selection, mode: SelectionSettings['approvalMode'], signal: AbortSignal, taskId: string) {
     validateSessionId(id)
+    const executingElsewhere = () => executingSessions.has(id) && executingSessions.get(id) !== taskId
     const settle = async (agent: any) => {
-      if (!busySessions(taskId).has(id) && agent.status === 'running') {
+      if (!executingElsewhere() && agent.status === 'running') {
         let timer: ReturnType<typeof setTimeout> | undefined
         try { await Promise.race([agent.whenIdle(), new Promise(resolve => { timer = setTimeout(resolve, 30) })]) }
         finally { clearTimeout(timer) }
@@ -444,7 +448,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     const known = owned.get(id)
     if (known) {
       await settle(known.agent)
-      if (known.agent.status === 'running' || busySessions(taskId).has(id)) throw new Error('SESSION_BUSY: Harness 中的会话仍在运行')
+      if (known.agent.status === 'running' || executingElsewhere()) throw new Error('SESSION_BUSY: Harness 中的会话仍在运行')
       remember(id, known)
       known.agent.model.select(agentOptions(selection))
       known.selection.taskSignal = signal
@@ -455,7 +459,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     const live = c.agents.get(SessionId(id))
     if (live) {
       await settle(live)
-      if (live.status === 'running' || busySessions(taskId).has(id)) throw new Error('SESSION_BUSY: Harness 中的会话仍在运行')
+      if (live.status === 'running' || executingElsewhere()) throw new Error('SESSION_BUSY: Harness 中的会话仍在运行')
       if (live.session?.header?.origin === 'subagent') throw new Error('SUBAGENT_NOT_CONTINUABLE: 子智能体会话不能通过此工具继续')
       const cat = await catalog()
       const opt = live.options?.provider && live.options?.model
@@ -473,7 +477,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       }
       // Reuse only the selected live agent. It remains unowned and receives no bridge hooks, preset changes, or approval rewrites.
       if (c.agents.get(SessionId(id)) !== live) throw new Error('SESSION_CHANGED: live 会话已变化，请重试')
-      if (live.status === 'running' || busySessions(taskId).has(id)) throw new Error('SESSION_BUSY: Harness 中的会话仍在运行')
+      if (live.status === 'running' || executingElsewhere()) throw new Error('SESSION_BUSY: Harness 中的会话仍在运行')
       live.model?.select?.(agentOptions(selection))
       return live
     }
@@ -629,7 +633,6 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     if (unloading) throw new Error('BRIDGE_UNLOADING')
     const state: MonitorState = { eventSeq: 0, approvals: new Map(), singleUseSeen: false }
     const cancel = () => agent.cancel({ kind: 'user' })
-    signal.addEventListener('abort', cancel, { once: true })
     let timer: ReturnType<typeof setInterval> | undefined
     try {
       if (prompt !== undefined) {
@@ -641,10 +644,14 @@ export function apply(ctx: Context, config: BridgeConfig): void {
         signal.throwIfAborted()
         if (configVersion(snapshot()) !== record.configVersion) throw new Error('CONFIG_CONFLICT: 配置在启动准备期间改变，请重试')
         if (agent.status !== undefined && agent.status !== 'idle') throw new Error('SESSION_BUSY: Harness 中的会话正在运行（可能刚从界面发起新轮次）')
-        dispatching.set(record.sessionId!, record)
+      }
+      // Cancelling queued/preflight work must not cancel an external UI turn.
+      signal.addEventListener('abort', cancel, { once: true })
+      dispatching.set(record.sessionId!, record)
+      if (prompt !== undefined) {
         agent.followup(createUserMessage({ content: [{ type: 'text', text: prompt }], source: { kind: 'user' } } as any))
         owned.get(record.sessionId!)?.selection.activate()
-      } else dispatching.set(record.sessionId!, record)
+      }
       sample(record, agent, state)
       timer = setInterval(() => {
         try { sample(record, agent, state) } catch { logger.warn(`monitor ${record.id}: sample failed`) }
@@ -712,30 +719,47 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     }
   }
 
-  function track(record: StoredTask, work: (runtime: TaskRuntime) => Promise<void>): TaskRuntime {
+  function track(record: StoredTask, work: (runtime: TaskRuntime) => Promise<void>, adopted = false): TaskRuntime {
+    const sessionId = record.sessionId!
     const controller = new AbortController()
-    const runtime: TaskRuntime = { done: Promise.resolve(), controller, sessionId: record.sessionId }
+    const runtime: TaskRuntime = { done: Promise.resolve(), controller, sessionId }
     runtime.cancel = () => {
       if (ACTIVE.includes(record.status)) {
         record.status = 'cancelled'
-        record.finishedAt = Date.now()
         controller.abort(new Error('TASK_CANCELLED'))
       }
     }
-    runtimes.set(record.id, runtime)
-    runtime.done = work(runtime).catch(error => {
-      if (!controller.signal.aborted && record.status !== 'cancelled') {
-        record.status = 'failed'
-        record.error = error instanceof Error ? error.message : String(error)
-        controller.abort(error)
+    // Until follow installs its observer, unload must also stop queued work.
+    runtime.detach = () => {
+      if (ACTIVE.includes(record.status)) {
+        record.status = 'interrupted'
+        record.error = 'BRIDGE_UNLOADING'
+        controller.abort(new Error(record.error))
       }
-      logger.warn(`task ${record.id} ended status=${record.status}`)
-    }).finally(async () => {
-      record.finishedAt ??= Date.now()
-      runtime.cancel = undefined
-      runtime.detach = undefined
-      try { await durable(record) } catch { logger.error(`task ${record.id}: terminal state is not durable`) }
-      runtimes.delete(record.id)
+    }
+    runtimes.set(record.id, runtime)
+    if (unloading) runtime.detach()
+    runtime.done = withSessionLock(sessionId, async () => {
+      try {
+        await semaphore.run(() => {
+          executingSessions.set(sessionId, record.id)
+          return work(runtime)
+        }, controller.signal, adopted)
+      } catch (error) {
+        if (!controller.signal.aborted && record.status !== 'cancelled') {
+          record.status = 'failed'
+          record.error = error instanceof Error ? error.message : String(error)
+          controller.abort(error)
+        }
+        logger.warn(`task ${record.id} ended status=${record.status}`)
+      } finally {
+        record.finishedAt ??= Date.now()
+        runtime.cancel = undefined
+        runtime.detach = undefined
+        try { await durable(record) } catch { logger.error(`task ${record.id}: terminal state is not durable`) }
+        executingSessions.delete(sessionId)
+        runtimes.delete(record.id)
+      }
     })
     return runtime
   }
@@ -757,7 +781,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     }
     taskStore.records.set(record.id, record)
     try { await durable(record) } catch (error) { taskStore.records.delete(record.id); throw error }
-    track(record, runtime => withSessionLock(record.sessionId!, () => semaphore.run(async () => {
+    track(record, async runtime => {
       try {
         runtime.controller.signal.throwIfAborted()
         const resolved = await resolveSelection(args.model, args.reasoningEffort, args.provider)
@@ -790,7 +814,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
         const entry = owned.get(record.sessionId!)
         if (entry?.selection.taskSignal === runtime.controller.signal) entry.selection.reset()
       }
-    }, runtime.controller.signal)))
+    })
     return record
   }
 
@@ -806,7 +830,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
         claimed.add(record.sessionId!)
         // Observe existing work without modifying another owner's route or permissions.
         // Adopted work reserves capacity before new admissions are enabled.
-        track(record, runtime => withSessionLock(record.sessionId!, () => semaphore.run(() => follow(record, agent, runtime), undefined, true)))
+        track(record, runtime => follow(record, agent, runtime), true)
       } else {
         record.status = 'interrupted'
         record.error = 'Harness/插件生命周期已结束，或缺少可验证的任务边界；可使用 sessionId 显式恢复'
@@ -1004,9 +1028,11 @@ export function apply(ctx: Context, config: BridgeConfig): void {
 
   async function releaseSession(id: string) {
     validateSessionId(id)
+    // Reject a reservation now, not after waiting behind the task it protects.
+    if (reservedSessions().has(id)) throw new Error('SESSION_BUSY: 运行中的会话不能释放')
     return withSessionLock(id, async () => {
       const liveAgent = c.agents.get(SessionId(id))
-      if (liveAgent?.status === 'running' || busySessions().has(id)) throw new Error('SESSION_BUSY: 运行中的会话不能释放')
+      if (liveAgent?.status === 'running' || reservedSessions().has(id)) throw new Error('SESSION_BUSY: 运行中的会话不能释放')
       const handle = owned.get(id)
       if (!handle) {
         if (liveAgent) {
@@ -1092,7 +1118,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       try {
         await withSessionLock(target.sessionId, async () => {
           await requireSession(target.sessionId)
-          if (busySessions().has(target.sessionId)) throw new Error('SESSION_BUSY')
+          if (reservedSessions().has(target.sessionId)) throw new Error('SESSION_BUSY')
           if (action === 'archive') await registry().archiveSession(SessionId(target.sessionId), { stopActivity: true })
           else await registry().unarchiveSession(SessionId(target.sessionId))
         })
@@ -1128,7 +1154,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       const localSkip = (id: string): string | undefined => {
         if (unloading || config.autoCleanupDays.get() !== days) return 'configuration-changed'
         if (registry().archivedSessionIds.map(String).includes(id)) return 'already-archived'
-        if (c.agents.get(SessionId(id)) || busySessions().has(id)) return 'live-or-busy'
+        if (c.agents.get(SessionId(id)) || reservedSessions().has(id)) return 'live-or-busy'
       }
       for (const [id] of await ledger.entries()) {
         try {
@@ -1261,7 +1287,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       ])
       return { id, handle, title: title ?? id, updatedAt: activity?.updatedAt }
     }))
-    const busyIds = busySessions()
+    const busyIds = reservedSessions()
     const workspaces = registry().list()
     return details.filter(({ id, handle }) => owned.get(id) === handle).map(({ id, title, updatedAt }) => {
       const liveStatus = c.agents.get(SessionId(id))?.status ?? null

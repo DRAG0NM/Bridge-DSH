@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import {appendFile,mkdir,readFile,rm,stat,symlink,utimes,writeFile} from 'node:fs/promises'
+import fs,{appendFile,mkdir,readFile,rm,stat,symlink,utimes,writeFile} from 'node:fs/promises'
+import {syncBuiltinESMExports} from 'node:module'
 import {join} from 'node:path'
 import {fixture,gate,sleep} from './harness.mjs'
 let failures=0,passed=0
@@ -64,6 +65,65 @@ await test('owned continuation changes the actual persistent-header request',asy
 await test('unowned live agents are not modified or disposed',async f=>{
  const id='session-external';const a=f.agent(id,{provider:'q',model:'c'});f.live.set(id,a)
  const r=await f.call('run_task',{task:'unowned',sessionId:id});assert.ok(r.error||r.body.status==='failed');assert.equal(f.requests.length,0);assert.equal(f.live.get(id),a)
+})
+await test('two queued turns reserve their idle handle against release and LRU, then run with independent boundaries',async f=>{
+ const id=(await f.call('run_task',{task:'anchor'})).body.sessionId,agent=f.live.get(id)
+ const baseline=agent.session.deriveMessages().length,eventBaseline=agent.session.seq
+ const oldestIdle=(await f.call('run_task',{task:'oldest idle'})).body.sessionId
+ for(let i=0;i<6;i++)await f.call('run_task',{task:'fill '+i})
+ // The ninth handle will force eviction before either continuation can enter the semaphore.
+ f.config.maxConcurrentTasks=1;f.createGate=gate()
+ const blocker=await f.call('start_task',{task:'force eviction'})
+ let first,second
+ try{
+  first=(await f.call('start_task',{task:'approval slow:100 first',sessionId:id})).body
+  second=(await f.call('start_task',{task:'slow:80 second',sessionId:id})).body
+  assert.deepEqual([first.status,second.status,agent.status],['queued','queued','idle'])
+  const release=await Promise.race([f.call('release_session',{sessionId:id}),sleep(1500)])
+  assert.equal(release?.error,true);assert.match(release.body,/SESSION_BUSY/)
+ }finally{f.createGate.resolve()}
+ assert.equal((await f.call('wait_task',{taskId:blocker.body.taskId})).body.status,'done')
+ const a=(await f.call('wait_task',{taskId:first.taskId})).body
+ const b=(await f.call('wait_task',{taskId:second.taskId})).body
+ assert.deepEqual([a.status,b.status],['done','done']);assert.ok(a.finishedAt<=b.startedAt)
+ assert.equal(f.live.get(id),agent);assert.ok(!f.live.has(oldestIdle))
+ assert.deepEqual(f.requests.filter(r=>r.id===id).map(r=>r.text),['anchor',first.task,second.task])
+ assert.deepEqual([a.baseline,b.baseline],[baseline,baseline+2])
+ const starts=agent.session.snapshotEvents(eventBaseline).filter(e=>e.type==='turn/start')
+ assert.deepEqual([a.eventBaseline,b.eventBaseline],starts.map(e=>e.seq))
+ assert.deepEqual([a.progress.steps,b.progress.steps],[1,1]);assert.ok(a.approvalDiagnostics.length);assert.equal(b.approvalDiagnostics,undefined)
+})
+await test('cancelled turn holds its successor through drain and slow terminal persistence',async f=>{
+ const id=(await f.call('run_task',{task:'anchor'})).body.sessionId,agent=f.live.get(id)
+ const drain=gate(),writing=gate(),commit=gate(),idle=agent.whenIdle,rename=fs.rename
+ agent.whenIdle=async()=>{await idle();await drain.promise}
+ let first,second
+ try{
+  first=(await f.call('start_task',{task:'slow:3000 cancel me',sessionId:id})).body
+  for(let i=0;i<200&&!f.requests.some(r=>r.text===first.task);i++)await sleep(5)
+  assert.equal(agent.status,'running')
+  second=(await f.call('start_task',{task:'after cancellation',sessionId:id})).body
+  const cancelled=await f.call('cancel_task',{taskId:first.taskId})
+  assert.equal(cancelled.body.status,'cancelled');assert.equal(cancelled.body.settling,true)
+  assert.equal((await f.call('get_task',{taskId:second.taskId})).body.status,'queued')
+  // Pause only this fixture's terminal snapshot, after cancel_task's own flush.
+  fs.rename=async(from,to)=>{
+   if(to===join(f.home,'mcp-bridge','tasks.json')){writing.resolve();await commit.promise}
+   return rename(from,to)
+  }
+  syncBuiltinESMExports();drain.resolve()
+  assert.equal(await Promise.race([writing.promise.then(()=>true),sleep(1500)]),true)
+  const settling=(await f.call('get_task',{taskId:first.taskId})).body
+  assert.equal(settling.termination.kind,'aborted');assert.equal(settling.settling,true);assert.ok(settling.finishedAt)
+  assert.equal((await f.call('get_task',{taskId:second.taskId})).body.status,'queued')
+  assert.ok(!f.sent.some(r=>r.text===second.task))
+ }finally{
+  fs.rename=rename;syncBuiltinESMExports();agent.whenIdle=idle;drain.resolve();commit.resolve()
+ }
+ const a=(await f.call('wait_task',{taskId:first.taskId})).body
+ const b=(await f.call('wait_task',{taskId:second.taskId})).body
+ assert.equal(a.status,'cancelled');assert.equal(a.settling,undefined);assert.equal(b.status,'done')
+ assert.equal(b.termination.kind,'completed');assert.equal(f.requests.filter(r=>r.text===second.task).length,1)
 })
 await test('cancelled task waiting for the same session never sends',async f=>{
  const first=await f.call('run_task',{task:'initial'}),id=first.body.sessionId
@@ -169,7 +229,11 @@ await test('task acceptance failure starts no agent and is explicit',async f=>{
 })
 await test('recovery reconstructs a pending approval and reserves the concurrency slot',async f=>{
  const r=await f.call('get_task',{taskId:'task-recovered'});assert.equal(r.body.status,'waiting_approval');assert.equal(r.body.progress.pendingApproval.toolName,'write')
+ const same=await f.call('start_task',{task:'continue recovered',sessionId:r.body.sessionId})
+ assert.equal(same.body.status,'queued')
  const t=await f.call('start_task',{task:'after-recovered'});await sleep(25);assert.ok(!f.sent.some(x=>x.text==='after-recovered'));f.recoveryAnswer.resolve('allowed-once');await f.call('wait_task',{taskId:'task-recovered'});const next=await f.call('wait_task',{taskId:t.body.taskId});assert.equal(next.body.status,'done')
+ const continued=await f.call('wait_task',{taskId:same.body.taskId})
+ assert.equal(continued.body.status,'done');assert.equal(continued.body.approvalDiagnostics,undefined)
 },async f=>{
  f.config.maxConcurrentTasks=1;f.recoveryAnswer=gate();f.answer=()=>f.recoveryAnswer.promise
  const id='session-recovered';await f.sessionFile(id,{mcp:true});const agent=f.agent(id,{provider:'p',model:'a',reasoningEffort:'high'});f.live.set(id,agent);agent.followup({content:[{type:'text',text:'approval slow:100'}]});await sleep(10)
@@ -222,8 +286,10 @@ await test('unowned ledger idle session with another route is refused and left u
 })
 await test('unowned ledger running session is busy, not a config conflict and not touched',async f=>{
  const id='session-adopted-busy',live=f.live.get(id)
+ const before=live.session.seq
  const r=await f.call('run_task',{task:'busy adopted',sessionId:id})
  assert.equal(r.body.status,'failed');assert.match(String(r.body.error),/SESSION_BUSY/);assert.ok(!/CONFIG_CONFLICT/.test(String(r.body.error)))
+ assert.equal(live.status,'running');assert.equal(live.session.seq,before);assert.equal(f.cancels.length,0)
  assert.equal(f.requests.length,0);assert.equal(f.live.get(id),live)
 },async f=>{
  await f.sessionFile('session-adopted-busy',{mcp:true})
@@ -258,12 +324,35 @@ await test('unowned live policy conflict refuses instead of silently rewriting a
  live.session.append('approval/policy',{policy:'never'})
  f.live.set('session-adopted-policy',live)
 })
+await test('plugin unload cancels the owned session queue without dispatching its next turn',async f=>{
+ const id=(await f.call('run_task',{task:'anchor'})).body.sessionId
+ const active=await f.call('start_task',{task:'slow:3000 owned',sessionId:id})
+ for(let i=0;i<200&&f.live.get(id).status!=='running';i++)await sleep(5)
+ assert.equal(f.live.get(id).status,'running')
+ const queued=await f.call('start_task',{task:'queued owned',sessionId:id})
+ await f.disposePlugin()
+ const records=JSON.parse(await readFile(join(f.home,'mcp-bridge','tasks.json'),'utf8'))
+ for(const task of [active,queued]){
+  const record=records.find(r=>r.id===task.body.taskId)
+  assert.equal(record.status,'cancelled');assert.ok(record.finishedAt)
+ }
+ assert.ok(!f.sent.some(s=>s.text==='queued owned'))
+})
 await test('plugin unload detaches an adopted running session without cancelling or disposing it',async f=>{
  const id='session-adopted-unload',live=f.live.get(id)
+ f.config.maxConcurrentTasks=1
  await f.call('start_task',{task:'slow:3000',sessionId:id})
  await sleep(80)
  assert.equal(live.status,'running')
+ const queued=await f.call('start_task',{task:'queued on session',sessionId:id})
+ const waiting=await f.call('start_task',{task:'queued on semaphore'})
  await f.disposePlugin()
+ const records=JSON.parse(await readFile(join(f.home,'mcp-bridge','tasks.json'),'utf8'))
+ for(const task of [queued,waiting]){
+  const record=records.find(r=>r.id===task.body.taskId)
+  assert.equal(record.status,'interrupted');assert.ok(record.finishedAt)
+ }
+ assert.deepEqual(f.sent.map(s=>s.text),['slow:3000'])
  assert.equal(f.cancels.length,0)
  assert.equal(f.live.get(id),live)
  assert.ok(!live.session.snapshotEvents().some(e=>e.type==='turn/end'))
