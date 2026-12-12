@@ -169,12 +169,10 @@ dsh plugin --profile web add "/絕對路徑/Bridge-DSH/dist-package"
 
 - [Installation & setup (EN)](docs/installation.md) · [安裝與用戶端接入 (简中)](docs/installation.zh-CN.md)
 - [Configuration & permissions (EN)](docs/configuration.md) · [設定與權限邊界 (简中)](docs/configuration.zh-CN.md)
-- [Tool reference & recovery (EN)](docs/usage.md) · [工具參考與恢復 (简中)](docs/usage.zh-CN.md)
+- [Tool reference & recovery (EN)](docs/usage.md) · [工具參考與恢復 (简中)](docs/usage.zh-CN.md) · [Delegating useful work (EN)](docs/delegation.md) · [如何委派合適的任務 (简中)](docs/delegation.zh-CN.md)
 - [Troubleshooting (EN)](docs/troubleshooting.md) · [故障排查與維護邊界 (简中)](docs/troubleshooting.zh-CN.md)
 - [架構設計稿 (简中)](docs/design.md) · [開發計畫與相容矩陣 (简中)](docs/development-plan.md)
 - [Contributing (EN)](CONTRIBUTING.md) · [貢獻指南 (简中)](CONTRIBUTING.zh-CN.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
-
-早期 0.2.x 桌面端歷史驗證記錄仍保留中文原檔：[可靠性改動](docs/audit-2026-10-17.md)、[桌面連線驗證](docs/desktop-2026-10-18.md)、[新會話權限驗證](docs/ui-permissions-2026-10-18.md)、[0.2.4 維護說明](docs/recheck-0.2.4.md)。
 
 ## 授權條款
 

@@ -165,7 +165,7 @@ rc.5 兼容（只读）结论：
 ```powershell
 cd <repo>
 npm ci
-npm run check            # typecheck + build + 6 套离线 + verify-dist
+npm run check            # typecheck + build + 7 套离线 + verify-dist
 
 # 隔离 rc.5 真机（示例）
 $env:DSH_HOME = "$env:TEMP\dmb-web-e2e-home"
@@ -185,4 +185,4 @@ dsh --profile web --no-open --port 0
 
 - 每个 Wave 完成后更新本文件的“阶段与实测结果”与兼容矩阵；未跑过的路径不要改成“已支持”。
 - 版本/引擎/包名只在 `package.json` 维护，`build.mjs` 与 `verify-dist` 负责传播与校验。
-- 历史审计记录保留在 `docs/audit-*`、`docs/desktop-*`、`docs/recheck-*`、`docs/ui-permissions-*`，它们描述旧版本，不作为当前行为依据。
+- 历史审计记录保留在 [audit-2026-10-17](audit-2026-10-17.md)、[desktop-2026-10-18](desktop-2026-10-18.md)、[ui-permissions-2026-10-18](ui-permissions-2026-10-18.md)、[recheck-0.2.4](recheck-0.2.4.md)，它们描述旧版本，不作为当前行为依据。

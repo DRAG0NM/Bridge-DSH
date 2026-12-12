@@ -169,12 +169,10 @@ dsh plugin --profile web add "/chemin/absolu/Bridge-DSH/dist-package"
 
 - [Installation et configuration du client (EN)](docs/installation.md) · [安装与客户端接入 (简中)](docs/installation.zh-CN.md)
 - [Configuration, verrouillage des modèles et permissions (EN)](docs/configuration.md) · [配置与权限边界 (简中)](docs/configuration.zh-CN.md)
-- [Référence des outils, propriété des sessions et récupération (EN)](docs/usage.md) · [工具参考与恢复 (简中)](docs/usage.zh-CN.md)
+- [Référence des outils, propriété des sessions et récupération (EN)](docs/usage.md) · [工具参考与恢复 (简中)](docs/usage.zh-CN.md) · [Delegating useful work (EN)](docs/delegation.md)
 - [Dépannage et limites de maintenance (EN)](docs/troubleshooting.md) · [故障排查 (简中)](docs/troubleshooting.zh-CN.md)
 - [Architecture et conception (简中)](docs/design.md) · [Plan de développement et matrice de compatibilité (简中)](docs/development-plan.md)
 - [Contributing (EN)](CONTRIBUTING.md) · [Guide de contribution (简中)](CONTRIBUTING.zh-CN.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
-
-Les archives de validation de la base bureau 0.2.x restent en chinois : [audit-2026-10-17](docs/audit-2026-10-17.md), [desktop-2026-10-18](docs/desktop-2026-10-18.md), [ui-permissions-2026-10-18](docs/ui-permissions-2026-10-18.md) et [recheck-0.2.4](docs/recheck-0.2.4.md).
 
 ## Licence
 

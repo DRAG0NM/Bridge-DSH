@@ -26,7 +26,7 @@
    npm run check
    ```
 
-   `npm run check` 会执行类型检查、构建 `dist-package/`、运行六套离线测试（smoke、unit、regression、pipe-security、recheck、maintenance；传输套件覆盖 Unix socket 与 Windows 命名管道），并用 `scripts/verify-dist.mjs` 校验产物清单。
+   `npm run check` 会执行类型检查、构建 `dist-package/`、运行七套离线测试（smoke、unit、regression、pipe-security、recheck、maintenance、toolbar-inspect；传输套件覆盖 Unix socket 与 Windows 命名管道），并用 `scripts/verify-dist.mjs` 校验产物清单。
 
    这些测试通过，**不等于**已经验证真实 Harness 安装、真实浏览器工具栏、所有 MCP 客户端或所有操作系统。请说明实际验证到哪一层：静态检查、离线／模拟测试、隔离真机安装，还是带凭证的端到端回合。
 

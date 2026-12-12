@@ -169,12 +169,10 @@ dsh plugin --profile web add "/绝对路径/Bridge-DSH/dist-package"
 
 - [安装与客户端接入](docs/installation.zh-CN.md)
 - [配置、模型锁定与权限边界](docs/configuration.zh-CN.md)
-- [工具参考、会话接管与恢复](docs/usage.zh-CN.md)
+- [工具参考、会话接管与恢复](docs/usage.zh-CN.md) · [如何委派合适的任务](docs/delegation.zh-CN.md)
 - [故障排查与维护边界](docs/troubleshooting.zh-CN.md)
 - [架构设计稿](docs/design.md) · [开发计划与兼容矩阵](docs/development-plan.md)
 - [贡献指南](CONTRIBUTING.zh-CN.md) · [安全说明](SECURITY.md) · [第三方许可归属](THIRD_PARTY_NOTICES.md)
-
-早期 0.2.x 桌面端历史验证记录仍保留中文原档：[可靠性改动](docs/audit-2026-10-17.md)、[桌面连接验证](docs/desktop-2026-10-18.md)、[新会话权限验证](docs/ui-permissions-2026-10-18.md)、[0.2.4 维护说明](docs/recheck-0.2.4.md)。
 
 ## 许可证
 

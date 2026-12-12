@@ -295,7 +295,7 @@ stateDiagram-v2
 
 一个版本要被称为“可交付”，至少满足：
 
-1. `npm run typecheck`、`npm run build`、`npm run check` 退出码 0；6 套离线测试全绿；`scripts/verify-dist.mjs` 校验 dist 清单、patch、client loader 与 bin 语法。
+1. `npm run typecheck`、`npm run build`、`npm run check` 退出码 0；7 套离线测试全绿；`scripts/verify-dist.mjs` 校验 dist 清单、patch、client loader 与 bin 语法。
 2. `git status --short` 只包含预期的源码/测试/文档改动，没有 `dist-package/`、`node_modules/`。
 3. 与目标 Harness 版本的兼容声明是**范围**（当前 `>=0.2.2-rc.1 <0.2.3`），且在真实宿主上完成安装、加载与 MCP 调用。
 4. 文档明确区分「离线门禁」「实机测试」与明确不支持的「架构边界」（跨进程永久删除等）。

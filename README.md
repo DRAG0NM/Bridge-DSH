@@ -169,12 +169,10 @@ dsh plugin --profile web add "/absolute/path/to/Bridge-DSH/dist-package"
 
 - [Installation and client setup](docs/installation.md)
 - [Configuration, model locking, and permissions](docs/configuration.md)
-- [Tool reference, session ownership, and recovery](docs/usage.md)
+- [Tool reference, session ownership, and recovery](docs/usage.md) · [Delegating useful work](docs/delegation.md)
 - [Troubleshooting and maintenance boundaries](docs/troubleshooting.md)
 - [Architecture and design specification](docs/design.md) · [Development plan and verification matrix](docs/development-plan.md)
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
-
-Historical records from the 0.2.x desktop baseline remain in Chinese: [audit-2026-10-17](docs/audit-2026-10-17.md), [desktop-2026-10-18](docs/desktop-2026-10-18.md), [ui-permissions-2026-10-18](docs/ui-permissions-2026-10-18.md), and [recheck-0.2.4](docs/recheck-0.2.4.md).
 
 ## License
 

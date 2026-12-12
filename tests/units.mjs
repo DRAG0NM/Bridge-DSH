@@ -11,7 +11,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import {gate,sleep} from './harness.mjs'
 const root=await mkdtemp(join(tmpdir(),'dmb-units-'))
 async function load(name){const file=join(root,name.replaceAll('/','-')+'.mjs');await build({entryPoints:[`src/${name}.ts`],outfile:file,bundle:true,platform:'node',format:'esm',logLevel:'silent'});return import(pathToFileURL(file))}
-const {TaskStore}=await load('tasks'),{SessionLedger}=await load('ledger'),{SettingsSync}=await load('client/settings-sync'),{Semaphore}=await load('scheduler')
+const {TaskStore,ACTIVE}=await load('tasks'),{SessionLedger}=await load('ledger'),{SettingsSync}=await load('client/settings-sync'),{Semaphore}=await load('scheduler')
 let failures=0,count=0
 async function test(name,fn){try{await fn();count++;console.log('PASS '+name)}catch(e){failures++;console.error('FAIL '+name+': '+e.stack)}}
 const record=(id,status='done',createdAt=Date.now())=>({id,status,createdAt,finishedAt:status==='done'?Date.now():undefined,task:'fixture',provider:'p',model:'a',progress:{steps:0,toolCalls:0,lastActivityAt:Date.now()}})
@@ -20,6 +20,24 @@ await test('active task survives 200 newer terminal records and cold load',async
 })
 await test('201 active tasks all survive flush and recovery',async()=>{
  const path=join(root,'active.json'),s=new TaskStore(path);for(let i=0;i<201;i++)s.records.set('a'+i,record('a'+i,'queued',i));await s.flush();assert.equal(s.records.size,201);const cold=new TaskStore(path);await cold.load();assert.equal(cold.records.size,201);cold.records.get('a0').status='cancelled';await cold.flush();assert.equal(cold.records.get('a1').status,'queued')
+})
+await test('cancelled-but-settling tasks are protected from history truncation',async()=>{
+ const settling=record('cancelled-settling','cancelled',1);settling.finishedAt=1
+ const protectedIds=new Set(['cancelled-settling'])
+ const path=join(root,'settling.json'),s=new TaskStore(path,undefined,r=>ACTIVE.includes(r.status)||protectedIds.has(r.id))
+ s.records.set('cancelled-settling',settling)
+ for(let i=0;i<201;i++)s.records.set('t'+i,record('t'+i))
+ await s.flush()
+ // >200 newer terminal records and a 7-day-old timestamp: only the callback protects it.
+ assert.ok(s.records.has('cancelled-settling'));assert.equal(s.records.size,201)
+ const cold=new TaskStore(path);await cold.load();assert.ok(cold.records.has('cancelled-settling'))
+ protectedIds.clear();await s.flush()
+ assert.ok(!s.records.has('cancelled-settling'),'an unprotected cancelled record is ordinary history again')
+ const plain=new TaskStore(join(root,'settling-plain.json'))
+ plain.records.set('cancelled-settling',record('cancelled-settling','cancelled',1))
+ for(let i=0;i<201;i++)plain.records.set('t'+i,record('t'+i))
+ await plain.flush()
+ assert.ok(!plain.records.has('cancelled-settling'),'the default callback only protects ACTIVE statuses')
 })
 await test('task admission write failure is visible and retry succeeds',async()=>{
  const path=join(root,'blocked.json');await mkdir(path);const s=new TaskStore(path);s.records.set('x',record('x','queued'));await assert.rejects(s.flush(),/STORAGE_WRITE_FAILED/);assert.ok(s.error);await rm(path,{recursive:true});await s.flush();assert.equal(s.error,undefined);assert.equal(JSON.parse(await readFile(path,'utf8')).length,1)

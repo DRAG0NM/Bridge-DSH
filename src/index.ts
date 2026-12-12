@@ -18,7 +18,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, realpath, rename, rm, stat, writeFile, lstat } from 'node:fs/promises'
 import http from 'node:http'
 import net from 'node:net'
 import tls from 'node:tls'
@@ -159,6 +159,38 @@ function defaultPipePath(): string {
   return join(dshHome(), 'mcp-bridge', 'bridge.sock')
 }
 
+/**
+ * Remove a stale Unix socket file, but never anything else: a regular file,
+ * directory, or symlink at the socket path is a sign of a misconfiguration and
+ * must not be silently deleted.
+ */
+export async function removeStaleSocket(path: string): Promise<void> {
+  let info
+  try { info = await lstat(path) } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw error
+  }
+  if (!info.isSocket()) throw new Error(`REFUSING_TO_REMOVE_NON_SOCKET: ${path} 已存在但不是 Unix socket，拒绝删除`)
+  await rm(path, { force: true })
+}
+
+/** Host names treated as this machine's loopback in the optional HTTP transport. */
+function isLoopbackHostname(hostname: string): boolean {
+  const name = hostname.toLowerCase()
+  return name === '127.0.0.1' || name === 'localhost' || name === '::1' || name === '[::1]'
+}
+
+function hostnameOf(authority: string): string | undefined {
+  try { return new URL(`http://${authority}`).hostname } catch { return undefined }
+}
+
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin)
+    return url.protocol === 'http:' && isLoopbackHostname(url.hostname)
+  } catch { return false }
+}
+
 
 function text(value: unknown) {
   return { content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] }
@@ -194,15 +226,19 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   const c = ctx as any
   const logger = createFileLogger(ctx.logger, join(dshHome(), 'mcp-bridge', 'bridge.log'))
   const ledger = new SessionLedger(join(dshHome(), 'mcp-bridge', 'sessions.json'))
-  type RouteControl = { taskSignal: AbortSignal; ready: Promise<void>; activate: () => void }
+  type RouteControl = { taskSignal: AbortSignal; ready: Promise<void>; activate: () => void; reset: (nextSignal?: AbortSignal) => void }
   type Owned = { agent: any; dispose: () => Promise<void>; selection: RouteControl }
   const owned = new Map<string, Owned>()
   const sessionLocks = new Map<string, Promise<unknown>>()
-  const taskStore = new TaskStore(join(dshHome(), 'mcp-bridge', 'tasks.json'), () => logger.error('STORAGE_WRITE_FAILED: task progress durability degraded'))
-  const files = new SessionFiles(dshHome())
   const runtimes = new Map<string, TaskRuntime>()
+  // A cancelled task whose runtime is still draining is not settled yet, so it
+  // stays protected from history truncation until its outcome is durable.
+  const taskStore = new TaskStore(join(dshHome(), 'mcp-bridge', 'tasks.json'), () => logger.error('STORAGE_WRITE_FAILED: task progress durability degraded'), r => ACTIVE.includes(r.status) || runtimes.has(r.id))
+  const files = new SessionFiles(dshHome())
   const dispatching = new Map<string, StoredTask>()
   let unloading = false
+  /** A record is live until no runtime is draining it, even after it turns terminal. */
+  const isLive = (record: StoredTask) => ACTIVE.includes(record.status) || runtimes.has(record.id)
   const busySessions = (exceptTaskId?: string) => new Set([
     ...[...taskStore.records.values()].filter(r => ACTIVE.includes(r.status) && r.sessionId && r.id !== exceptTaskId).map(r => r.sessionId!),
     ...[...runtimes.entries()].filter(([id]) => id !== exceptTaskId).flatMap(([, r]) => r.sessionId ? [r.sessionId] : []),
@@ -334,7 +370,18 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   function routeControl(taskSignal: AbortSignal): RouteControl {
     let activate!: () => void
     const ready = new Promise<void>(resolve => { activate = resolve })
-    return { taskSignal, ready, activate }
+    return {
+      taskSignal,
+      ready,
+      activate,
+      // Detach this route from the task that owned it: a later Harness UI turn or
+      // the next MCP task on the same handle must not inherit an aborted signal
+      // or a never-resolved `ready` gate.
+      reset(nextSignal?: AbortSignal) {
+        this.taskSignal = nextSignal ?? new AbortController().signal
+        this.activate()
+      },
+    }
   }
 
   function installRoute(agentCtx: Context, control: RouteControl) {
@@ -359,15 +406,24 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     const preset = await presetId()
     const control = routeControl(signal)
     const sessionId = SessionId(id)
-    const handle = await c.agents.create({
-      sessionId, meta: { cwd, agentPreset: preset }, agentOptions: agentOptions(selection),
-      setup: async (agentCtx: Context, agent: any) => {
-        await c.agentPresets.mount(agentCtx, preset)
-        installRoute(agentCtx, control)
-        applyNewSessionPermission(c.get('permissionPresets'), agent.session, permissions.newSessionPermission ?? 'default')
-        applyApproval(agent, permissions.newSessionPermission === 'default' ? permissions.approvalMode : 'inherit', true)
-      },
-    })
+    let handle
+    try {
+      handle = await c.agents.create({
+        sessionId, meta: { cwd, agentPreset: preset }, agentOptions: agentOptions(selection),
+        setup: async (agentCtx: Context, agent: any) => {
+          await c.agentPresets.mount(agentCtx, preset)
+          installRoute(agentCtx, control)
+          applyNewSessionPermission(c.get('permissionPresets'), agent.session, permissions.newSessionPermission ?? 'default')
+          applyApproval(agent, permissions.newSessionPermission === 'default' ? permissions.approvalMode : 'inherit', true)
+        },
+      })
+    } catch (error) {
+      // installRoute already hooked this agent's pre-step; release its gate and
+      // detach the aborted signal so a later Harness UI turn on the same handle
+      // never waits on a dead route.
+      control.reset()
+      throw error
+    }
     remember(sessionId, { ...handle, selection: control })
     if (workspace) await workspace.attachSession(sessionId)
     const title = `[MCP] ${args.title || args.task.replace(/\s+/g, ' ').slice(0, 40)}`
@@ -426,16 +482,25 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     const preset = await presetId()
     if (c.agents.get(SessionId(id))) throw new Error('SESSION_CHANGED: 恢复期间 live 会话已出现，请重试')
     const control = routeControl(signal)
-    const handle = await c.agents.resume({
-      resumeSessionId: SessionId(id), agentOptions: agentOptions(selection),
-      setup: async (agentCtx: Context, agent: any) => {
-        await c.agentPresets.mount(agentCtx, preset)
-        installRoute(agentCtx, control)
-        // A resumed session's recorded choice outranks agentOptions, so record this task's route.
-        agent.model.select(agentOptions(selection))
-        applyApproval(agent, mode, true)
-      },
-    })
+    let handle
+    try {
+      handle = await c.agents.resume({
+        resumeSessionId: SessionId(id), agentOptions: agentOptions(selection),
+        setup: async (agentCtx: Context, agent: any) => {
+          await c.agentPresets.mount(agentCtx, preset)
+          installRoute(agentCtx, control)
+          // A resumed session's recorded choice outranks agentOptions, so record this task's route.
+          agent.model.select(agentOptions(selection))
+          applyApproval(agent, mode, true)
+        },
+      })
+    } catch (error) {
+      // Official resume can wake persisted inbox work inside `setup`; release the
+      // gate and detach the aborted signal so a failed resume does not poison the
+      // next pre-step on that handle.
+      control.reset()
+      throw error
+    }
     remember(id, { ...handle, selection: control })
     return handle.agent
   }
@@ -640,6 +705,10 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       clearInterval(timer)
       signal.removeEventListener('abort', cancel)
       if (dispatching.get(record.sessionId!) === record) dispatching.delete(record.sessionId!)
+      // The route was installed on this owned handle: detach it from this task's
+      // signal and release the pre-step gate on cancel, failure, or success.
+      const entry = owned.get(record.sessionId!)
+      if (entry?.selection.taskSignal === runtime.controller.signal) entry.selection.reset()
     }
   }
 
@@ -689,31 +758,38 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     taskStore.records.set(record.id, record)
     try { await durable(record) } catch (error) { taskStore.records.delete(record.id); throw error }
     track(record, runtime => withSessionLock(record.sessionId!, () => semaphore.run(async () => {
-      runtime.controller.signal.throwIfAborted()
-      const resolved = await resolveSelection(args.model, args.reasoningEffort, args.provider)
-      runtime.controller.signal.throwIfAborted()
-      const target = args.sessionId ? undefined : await resolveTarget(args)
-      runtime.controller.signal.throwIfAborted()
-      delete record.reasoningEffort
-      Object.assign(record, resolved.selection, { configVersion: resolved.version })
-      const legacyApproval = resolved.settings.newSessionPermission === 'default' ? resolved.settings.approvalMode : 'inherit'
-      const agent = args.sessionId
-        ? await continueAgent(args.sessionId, resolved.selection, legacyApproval, runtime.controller.signal, record.id)
-        : await createAgent(args, resolved.selection, target!, resolved.settings, record.sessionId!, runtime.controller.signal)
-      runtime.controller.signal.throwIfAborted()
-      const reg = registry()
-      if (reg.archivedSessionIds.map(String).includes(record.sessionId!)) await reg.unarchiveSession(SessionId(record.sessionId!))
-      runtime.controller.signal.throwIfAborted()
-      record.cwd = agent.session.header.cwd
-      if (target?.workspace) record.workspace = { id: target.workspace.id, title: target.workspace.title, path: target.workspace.path }
-      record.approval = {
-        mode: c.get('approval')?.effectivePolicy?.(agent.session) ?? 'unknown',
-        source: legacyApproval !== 'inherit' ? 'toolbar-managed-session' : args.sessionId ? 'stored-session'
-          : resolved.settings.newSessionPermission !== 'default' ? 'toolbar-new-session-preset' : 'harness-new-session-default',
-        preset: c.get('permissionPresets')?.current?.(agent.session), persistentGrants: false,
-        sandbox: [...agent.session.snapshotEvents()].reverse().find((e: any) => e.type === 'sandbox/mode')?.data.mode ?? c.get('shell')?.sandboxMode,
+      try {
+        runtime.controller.signal.throwIfAborted()
+        const resolved = await resolveSelection(args.model, args.reasoningEffort, args.provider)
+        runtime.controller.signal.throwIfAborted()
+        const target = args.sessionId ? undefined : await resolveTarget(args)
+        runtime.controller.signal.throwIfAborted()
+        delete record.reasoningEffort
+        Object.assign(record, resolved.selection, { configVersion: resolved.version })
+        const legacyApproval = resolved.settings.newSessionPermission === 'default' ? resolved.settings.approvalMode : 'inherit'
+        const agent = args.sessionId
+          ? await continueAgent(args.sessionId, resolved.selection, legacyApproval, runtime.controller.signal, record.id)
+          : await createAgent(args, resolved.selection, target!, resolved.settings, record.sessionId!, runtime.controller.signal)
+        runtime.controller.signal.throwIfAborted()
+        const reg = registry()
+        if (reg.archivedSessionIds.map(String).includes(record.sessionId!)) await reg.unarchiveSession(SessionId(record.sessionId!))
+        runtime.controller.signal.throwIfAborted()
+        record.cwd = agent.session.header.cwd
+        if (target?.workspace) record.workspace = { id: target.workspace.id, title: target.workspace.title, path: target.workspace.path }
+        record.approval = {
+          mode: c.get('approval')?.effectivePolicy?.(agent.session) ?? 'unknown',
+          source: legacyApproval !== 'inherit' ? 'toolbar-managed-session' : args.sessionId ? 'stored-session'
+            : resolved.settings.newSessionPermission !== 'default' ? 'toolbar-new-session-preset' : 'harness-new-session-default',
+          preset: c.get('permissionPresets')?.current?.(agent.session), persistentGrants: false,
+          sandbox: [...agent.session.snapshotEvents()].reverse().find((e: any) => e.type === 'sandbox/mode')?.data.mode ?? c.get('shell')?.sandboxMode,
+        }
+        await follow(record, agent, runtime, args.task)
+      } finally {
+        // A failure after the handle was reused still owns the route it installed:
+        // clear the task signal and release the gate the caller's pre-step may wait on.
+        const entry = owned.get(record.sessionId!)
+        if (entry?.selection.taskSignal === runtime.controller.signal) entry.selection.reset()
       }
-      await follow(record, agent, runtime, args.task)
     }, runtime.controller.signal)))
     return record
   }
@@ -750,6 +826,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   function describeProgress(record: StoredTask): string {
     const minutes = Math.floor((Date.now() - (record.startedAt ?? record.createdAt)) / 60_000)
     if (record.status === 'queued') return `排队中（并发上限 ${config.maxConcurrentTasks}）`
+    if (record.status === 'cancelled' && runtimes.has(record.id)) return '停止中（等待智能体排空）'
     if (record.progress.pendingApproval) return `等待你在 Harness 中审批：${record.progress.pendingApproval.toolName}`
     const last = record.progress.lastTool ? ` · 最近：${record.progress.lastTool}` : ''
     return `运行中 ${minutes} 分钟 · ${record.progress.steps} 步 · 工具调用 ${record.progress.toolCalls} 次${last}`
@@ -784,7 +861,9 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   }
 
   async function waitForAny(records: StoredTask[], extra: any, timeoutSec?: number): Promise<void> {
-    if (records.some(record => !ACTIVE.includes(record.status))) return
+    // A cancelled record whose runtime is still draining is not settled: keep
+    // waiting for its runtime.done so callers get the complete termination.
+    if (records.some(record => !isLive(record))) return
     const waits: Promise<unknown>[] = records.flatMap(record => {
       const runtime = runtimes.get(record.id)
       return runtime ? [runtime.done] : []
@@ -796,7 +875,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       if (token === undefined) return
       void Promise.resolve(extra.sendNotification({
         method: 'notifications/progress',
-        params: { progressToken: token, progress: ++count, message: records.filter(record => ACTIVE.includes(record.status)).map(describeProgress).join(' | ') },
+        params: { progressToken: token, progress: ++count, message: records.filter(isLive).map(describeProgress).join(' | ') },
       })).catch(() => undefined)
     }, PROGRESS_INTERVAL_MS)
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -852,8 +931,8 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     // The official factory attaches created handles to the plugin's owner fiber;
     // unload drains/disposes them. Do not promise that these agents survive HMR.
     for (const [id, runtime] of runtimes) {
-      const record = taskStore.records.get(id)!
-      if (owned.has(record.sessionId!)) runtime.cancel?.()
+      const sessionId = taskStore.records.get(id)?.sessionId ?? runtime.sessionId
+      if (sessionId !== undefined && owned.has(sessionId)) runtime.cancel?.()
       else runtime.detach?.()
     }
     const handles = [...owned.values()]
@@ -1542,7 +1621,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     }, ({ taskId, timeoutSec, verbose }, extra) => guarded(async () => {
       const record = findTask(taskId)
       await waitFor(record, extra, timeoutSec)
-      return { ...taskView(record, verbose ?? true), ...(ACTIVE.includes(record.status) ? { nextAction: 'wait_task' } : {}) }
+      return { ...taskView(record, verbose ?? true), ...(isLive(record) ? { nextAction: 'wait_task' } : {}) }
     }))
     server.tool('get_task', '立即返回任务当前状态与进度（不等待）', { taskId: z.string(), verbose: z.boolean().optional() },
       ({ taskId, verbose }) => guarded(async () => taskView(findTask(taskId), verbose ?? true)))
@@ -1551,8 +1630,8 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     }, ({ taskIds, timeoutSec, verbose }, extra) => guarded(async () => {
       const records = [...new Set(taskIds)].map(findTask)
       await waitForAny(records, extra, timeoutSec)
-      const completed = records.filter(record => !ACTIVE.includes(record.status))
-      const pending = records.filter(record => ACTIVE.includes(record.status)).map(record => ({
+      const completed = records.filter(record => !isLive(record))
+      const pending = records.filter(isLive).map(record => ({
         taskId: record.id, status: record.status, sessionId: record.sessionId, workspace: record.workspace,
         summary: describeProgress(record), idleSec: Math.round((Date.now() - record.progress.lastActivityAt) / 1000),
         ...(record.status === 'cancelled' && runtimes.has(record.id) ? { settling: true } : {}),
@@ -1614,10 +1693,17 @@ export function apply(ctx: Context, config: BridgeConfig): void {
 
   const endpointFile = join(dshHome(), 'mcp-bridge', 'endpoint.json')
   const endpoint: { pipe?: string; protocol: string; http?: string; pid: number } = { pid: process.pid, protocol: PIPE_PROTOCOL }
-  const publishEndpoint = async () => {
-    await mkdir(join(dshHome(), 'mcp-bridge'), { recursive: true })
-    await writeFile(`${endpointFile}.tmp`, JSON.stringify(endpoint, null, 2))
-    await rename(`${endpointFile}.tmp`, endpointFile)
+  // The pipe server and the HTTP server both publish here. Writing `${endpointFile}.tmp`
+  // concurrently loses one endpoint or fails ENOENT on rename, so serialize.
+  let endpointWrites: Promise<void> = Promise.resolve()
+  const publishEndpoint = () => {
+    const write = endpointWrites.then(async () => {
+      await mkdir(join(dshHome(), 'mcp-bridge'), { recursive: true })
+      await writeFile(`${endpointFile}.tmp`, JSON.stringify(endpoint, null, 2))
+      await rename(`${endpointFile}.tmp`, endpointFile)
+    })
+    endpointWrites = write.catch(() => undefined)
+    return write
   }
 
   // Standard TLS 1.3 with mutually pinned signing keys works in Electron's
@@ -1660,7 +1746,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
           logger.error(`socket ${path} 已被另一个进程使用`)
           return
         }
-        await rm(path, { force: true })
+        await removeStaleSocket(path)
       }
       if (disposed) return
       server.listen(path, () => {
@@ -1669,7 +1755,11 @@ export function apply(ctx: Context, config: BridgeConfig): void {
         void publishEndpoint().catch(error => logger.warn(`write endpoint failed: ${String(error)}`))
       })
     }
-    void listen().catch(() => logger.error('PIPE_START_FAILED'))
+    void listen().catch(error => {
+      const message = error instanceof Error ? error.message : String(error)
+      // Keep the refusal reason (e.g. a non-socket file at the socket path) visible.
+      logger.error(message.startsWith('REFUSING_TO_REMOVE_NON_SOCKET') ? message : 'PIPE_START_FAILED')
+    })
     return () => {
       disposed = true
       for (const socket of sockets) socket.destroy()
@@ -1688,7 +1778,13 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       try {
         const header = req.headers.authorization ?? ''
         if (!tokenMatches(header.startsWith('Bearer ') ? header.slice(7).trim() : '', await tokenReady)) return reply(401, 'unauthorized')
-        if (!req.url?.startsWith('/mcp')) return reply(404, 'not found')
+        // This optional transport is always a local endpoint: refuse cross-origin
+        // browser calls and DNS-rebinding Host headers before any MCP work.
+        const origin = req.headers.origin
+        if (origin !== undefined && !isLoopbackOrigin(origin)) return reply(403, 'forbidden origin')
+        const host = req.headers.host
+        if (host !== undefined && isLoopbackHostname(config.host) && !isLoopbackHostname(hostnameOf(host) ?? '')) return reply(403, 'forbidden host')
+        if (new URL(req.url ?? '/', 'http://localhost').pathname !== '/mcp') return reply(404, 'not found')
         if (req.method !== 'POST') return reply(405, 'method not allowed (stateless server)')
         const mcp = buildServer()
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })

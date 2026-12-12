@@ -34,7 +34,7 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
-      # Type check, build, the six offline suites (including the Unix-socket and
+      # Type check, build, the seven offline suites (including the Unix-socket and
       # Windows named-pipe transport tests), and the dist manifest checks.
       - name: Run the full offline check
         run: npm run check

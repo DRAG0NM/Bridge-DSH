@@ -169,12 +169,10 @@ dsh plugin --profile web add "/absolute/path/to/Bridge-DSH/dist-package"
 
 - [Installation & setup (EN)](docs/installation.md) · [インストールとクライアント接続 (简中)](docs/installation.zh-CN.md)
 - [Configuration & permissions (EN)](docs/configuration.md) · [設定・モデルロックと権限境界 (简中)](docs/configuration.zh-CN.md)
-- [Tool reference & recovery (EN)](docs/usage.md) · [ツールリファレンスと復旧 (简中)](docs/usage.zh-CN.md)
+- [Tool reference & recovery (EN)](docs/usage.md) · [ツールリファレンスと復旧 (简中)](docs/usage.zh-CN.md) · [Delegating useful work (EN)](docs/delegation.md) · [タスク委任ガイド (简中)](docs/delegation.zh-CN.md)
 - [Troubleshooting (EN)](docs/troubleshooting.md) · [トラブルシューティングと保守境界 (简中)](docs/troubleshooting.zh-CN.md)
 - [アーキテクチャ設計 (简中)](docs/design.md) · [開発計画と互換性マトリクス (简中)](docs/development-plan.md)
 - [Contributing (EN)](CONTRIBUTING.md) · [コントリビューションガイド (简中)](CONTRIBUTING.zh-CN.md) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
-
-0.2.x デスクトップ版の初期検証記録は中国語の原文のまま残しています：[信頼性の変更](docs/audit-2026-10-17.md)、[デスクトップ接続の検証](docs/desktop-2026-10-18.md)、[新規セッション権限の検証](docs/ui-permissions-2026-10-18.md)、[0.2.4 の保守メモ](docs/recheck-0.2.4.md)。
 
 ## ライセンス
 

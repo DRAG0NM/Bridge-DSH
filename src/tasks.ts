@@ -85,7 +85,16 @@ export class TaskStore {
     return revision
   }
 
-  constructor(private readonly path: string, private readonly onError: (error: unknown) => void = () => {}) { this.writer = new JsonWriter(path) }
+  /**
+   * `isProtected` marks records that must survive history truncation even when
+   * they are not ACTIVE yet: a `cancelled` task whose runtime is still draining
+   * is not settled, so dropping it would lose the outcome the caller is waiting for.
+   */
+  constructor(
+    private readonly path: string,
+    private readonly onError: (error: unknown) => void = () => {},
+    private readonly isProtected: (record: StoredTask) => boolean = r => ACTIVE.includes(r.status),
+  ) { this.writer = new JsonWriter(path) }
 
   get error() { return this.writer.error }
 
@@ -116,9 +125,12 @@ export class TaskStore {
       this.timer = undefined
     }
     const now = Date.now()
-    const active = [...this.records.values()].filter(r => ACTIVE.includes(r.status))
-    const history = [...this.records.values()]
-      .filter(r => !ACTIVE.includes(r.status) && now - (r.finishedAt ?? r.createdAt) < KEEP_MS)
+    const records = [...this.records.values()]
+    // Protected records (active, or cancelled-but-still-settling) bypass both the
+    // 7-day age limit and the 200-record history cap.
+    const active = records.filter(r => this.isProtected(r))
+    const history = records
+      .filter(r => !this.isProtected(r) && now - (r.finishedAt ?? r.createdAt) < KEEP_MS)
       .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, KEEP_COUNT)
     const kept = [...active, ...history]

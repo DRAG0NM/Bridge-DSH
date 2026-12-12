@@ -457,5 +457,78 @@ await test('cancelling during the TRANSPORT backoff never sends the retry',async
  const r=await f.call('wait_task',{taskId:t.body.taskId})
  assert.equal(r.body.status,'cancelled');assert.equal(r.body.transportRetries,undefined);assert.equal(transport.attempts,1);assert.equal(f.requests.length,0)
 })
+// ---- Batch 1: route reset after cancel/failure, settling-aware waits ---------
+const idleWithin=async(agent,ms=2000)=>{let timer;const timeout=new Promise(resolve=>{timer=setTimeout(()=>resolve('timeout'),ms)});const outcome=await Promise.race([agent.whenIdle().then(()=> 'idle'),timeout]);clearTimeout(timer);return outcome}
+await test('a cancelled MCP task cannot poison a later Harness UI turn on the owned handle',async f=>{
+ const t=await f.call('start_task',{task:'slow:5000 cancelled route'})
+ for(let i=0;i<200&&!f.requests.some(x=>x.text==='slow:5000 cancelled route');i++)await sleep(5)
+ assert.ok(f.requests.some(x=>x.text==='slow:5000 cancelled route'))
+ await f.call('cancel_task',{taskId:t.body.taskId})
+ const cancelled=await f.call('wait_task',{taskId:t.body.taskId})
+ assert.equal(cancelled.body.status,'cancelled')
+ const id=t.body.sessionId,agent=f.live.get(id)
+ assert.ok(agent,'the owned handle stays live after a cancelled task')
+ const before=agent.session.snapshotEvents().length
+ agent.followup({content:[{type:'text',text:'ui turn after cancel'}]})
+ assert.equal(await idleWithin(agent),'idle','UI turn did not finish: the cancelled task signal still gates it')
+ const end=agent.session.snapshotEvents(before).filter(e=>e.type==='turn/end').at(-1)
+ assert.equal(end.data.reason.kind,'completed')
+ assert.equal(f.requests.filter(x=>x.text==='ui turn after cancel').length,1)
+ const again=await f.call('run_task',{task:'mcp turn after cancel',sessionId:id})
+ assert.equal(again.body.status,'done')
+ assert.equal(f.requests.at(-1).text,'mcp turn after cancel')
+})
+await test('a failure before activate does not leave the pre-step gate pending',async f=>{
+ const id='session-gate-cold'
+ const unarchive=f.ctx.workspaceRegistry.unarchiveSession.bind(f.ctx.workspaceRegistry)
+ f.ctx.workspaceRegistry.unarchiveSession=async()=>{throw new Error('fixture unarchive failure')}
+ const t=await f.call('start_task',{task:'unarchive fails',sessionId:id})
+ const failed=await f.call('wait_task',{taskId:t.body.taskId})
+ assert.equal(failed.body.status,'failed');assert.match(String(failed.body.error),/fixture unarchive failure/)
+ assert.equal(f.requests.length,0)
+ const agent=f.live.get(id)
+ assert.ok(agent,'the resumed handle stays live after the pre-activate failure')
+ const before=agent.session.snapshotEvents().length
+ agent.followup({content:[{type:'text',text:'ui turn after resume failure'}]})
+ assert.equal(await idleWithin(agent),'idle','UI turn hung on a never-activated control.ready')
+ const end=agent.session.snapshotEvents(before).filter(e=>e.type==='turn/end').at(-1)
+ assert.equal(end.data.reason.kind,'completed')
+ assert.equal(f.requests.filter(x=>x.text==='ui turn after resume failure').length,1)
+ f.ctx.workspaceRegistry.unarchiveSession=unarchive
+ f.archived.splice(f.archived.indexOf(id),1)
+ const again=await f.call('run_task',{task:'mcp turn after resume failure',sessionId:id})
+ assert.equal(again.body.status,'done');assert.equal(f.requests.at(-1).text,'mcp turn after resume failure')
+},async f=>{await f.sessionFile('session-gate-cold',{mcp:true});f.archived.push('session-gate-cold')})
+await test('wait_task and wait_any wait for a cancelled runtime and return its full termination',async f=>{
+ const fast=await f.call('run_task',{task:'already done before cancel'})
+ const drain=gate()
+ const create=f.ctx.agents.create
+ f.ctx.agents.create=async opts=>{const handle=await create(opts);const agent=handle.agent,idle=agent.whenIdle.bind(agent);agent.whenIdle=async()=>{await idle();await drain.promise};return handle}
+ const t=await f.call('start_task',{task:'slow:5000 settling task'})
+ for(let i=0;i<200&&!f.requests.some(x=>x.text==='slow:5000 settling task');i++)await sleep(5)
+ assert.ok(f.requests.some(x=>x.text==='slow:5000 settling task'))
+ const cancelled=await f.call('cancel_task',{taskId:t.body.taskId})
+ assert.equal(cancelled.body.status,'cancelled');assert.equal(cancelled.body.settling,true)
+ // The cancelled-but-draining record is not a completed task yet.
+ const mixed=await f.call('wait_any',{taskIds:[t.body.taskId,fast.body.taskId]})
+ assert.equal(mixed.body.timedOut,false)
+ assert.deepEqual(mixed.body.completed.map(row=>row.taskId),[fast.body.taskId])
+ assert.equal(mixed.body.pending.length,1);assert.equal(mixed.body.pending[0].taskId,t.body.taskId);assert.equal(mixed.body.pending[0].settling,true)
+ // Neither wait_* may return the half-settled view before runtime.done settles.
+ const waitingTask=f.call('wait_task',{taskId:t.body.taskId})
+ assert.equal(await Promise.race([waitingTask.then(()=> 'returned'),sleep(80).then(()=> 'waiting')]),'waiting')
+ const waitingAny=f.call('wait_any',{taskIds:[t.body.taskId]})
+ await sleep(30)
+ // A timed-out wait must still report the cancelled runtime as settling, not done.
+ const timedOut=await f.call('wait_task',{taskId:t.body.taskId,timeoutSec:0.05})
+ assert.equal(timedOut.body.status,'cancelled');assert.equal(timedOut.body.settling,true);assert.equal(timedOut.body.nextAction,'wait_task')
+ drain.resolve()
+ const waited=await waitingTask
+ assert.equal(waited.body.status,'cancelled');assert.equal(waited.body.termination.kind,'aborted');assert.equal(waited.body.settling,undefined)
+ const any=await waitingAny
+ assert.equal(any.body.completed.length,1);assert.equal(any.body.completed[0].taskId,t.body.taskId)
+ assert.equal(any.body.completed[0].status,'cancelled');assert.equal(any.body.completed[0].termination.kind,'aborted');assert.deepEqual(any.body.pending,[])
+ assert.equal((await f.call('get_task',{taskId:t.body.taskId})).body.settling,undefined)
+})
 console.log(`REGRESSION ${passed} passed, ${failures} failed`)
 process.exitCode=failures?1:0

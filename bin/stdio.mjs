@@ -11,12 +11,25 @@ import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
 
 const home = process.env.DSH_HOME || join(homedir(), '.dsh')
-const waitMs = Number(process.env.DSH_MCP_BRIDGE_WAIT_MS ?? 15000)
+const tokenPath = join(home, 'harness-mcp-token.txt')
 
 function fail(message) {
   process.stderr.write(`[dsh-mcp-bridge] ${message}\n`)
   process.exit(1)
 }
+
+// A malformed value must never become `deadline = Date.now() + NaN`: every
+// "deadline passed" check is then false and the relay waits forever. Unset or
+// empty keeps the default; anything else must be a finite non-negative number.
+function waitMs() {
+  const raw = process.env.DSH_MCP_BRIDGE_WAIT_MS
+  if (raw === undefined || raw.trim() === '') return 15000
+  const value = Number(raw)
+  if (!Number.isFinite(value) || value < 0) fail(`DSH_MCP_BRIDGE_WAIT_MS 非法（${JSON.stringify(raw)}）：需要有限的非负毫秒数`)
+  return value
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 function pipePath() {
   if (process.env.DSH_MCP_BRIDGE_PIPE) return process.env.DSH_MCP_BRIDGE_PIPE
@@ -31,32 +44,50 @@ function pipePath() {
   return join(home, 'mcp-bridge', 'bridge.sock')
 }
 
+// undefined while Harness has not generated the token yet: the caller keeps
+// polling inside the same wait window instead of failing before connect().
 function token() {
-  if (process.env.DSH_MCP_BRIDGE_TOKEN) return process.env.DSH_MCP_BRIDGE_TOKEN.trim()
+  const fromEnv = process.env.DSH_MCP_BRIDGE_TOKEN?.trim()
+  if (fromEnv) return fromEnv
   try {
-    return readFileSync(join(home, 'harness-mcp-token.txt'), 'utf8').trim()
+    return readFileSync(tokenPath, 'utf8').trim() || undefined
   } catch {
-    return fail(`读不到 token 文件 ${join(home, 'harness-mcp-token.txt')}（Harness 启动并加载插件后会自动生成）`)
+    return undefined
   }
 }
 
 function connect(path, deadline) {
   return new Promise((resolve, reject) => {
     const socket = net.connect(path)
-    socket.once('connect', () => resolve(socket))
-    socket.once('error', error => {
+    const onError = error => {
       socket.destroy()
       if (Date.now() >= deadline) return reject(error)
       setTimeout(() => connect(path, deadline).then(resolve, reject), 500)
+    }
+    socket.once('error', onError)
+    socket.once('connect', () => {
+      // Drop the retry hook before resolving: a later error belongs to the
+      // established relay, not to a connect attempt that would spawn a ghost.
+      socket.off('error', onError)
+      resolve(socket)
     })
   })
 }
 
+const deadline = Date.now() + waitMs()
+
+// The host may generate the token file a moment after start-up, so poll for it
+// inside the same deadline window before locating and connecting the pipe.
+let secret
+while ((secret = token()) === undefined) {
+  if (Date.now() >= deadline) fail(`读不到 token 文件 ${tokenPath}（Harness 启动并加载插件后会自动生成）`)
+  await sleep(50)
+}
+
 const path = pipePath()
-const secret = token()
 let socket
 try {
-  socket = await connect(path, Date.now() + waitMs)
+  socket = await connect(path, deadline)
 } catch (error) {
   fail(`连不上 DeepSeek Harness（${path}）：${error.code ?? error.message}。请确认 Harness 桌面端已启动且 dsh-mcp-bridge 插件已加载。`)
 }

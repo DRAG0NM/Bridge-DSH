@@ -26,7 +26,7 @@ English and Chinese reports are both welcome. You do not need to translate your 
    npm run check
    ```
 
-   `npm run check` runs the type check, builds `dist-package/`, runs the six offline suites (smoke, unit, regression, pipe-security, recheck, maintenance; the transport suite covers Unix sockets and Windows named pipes), and validates the dist manifest with `scripts/verify-dist.mjs`.
+   `npm run check` runs the type check, builds `dist-package/`, runs the seven offline suites (smoke, unit, regression, pipe-security, recheck, maintenance, toolbar-inspect; the transport suite covers Unix sockets and Windows named pipes), and validates the dist manifest with `scripts/verify-dist.mjs`.
 
    Passing these tests does **not** establish compatibility with a real Harness installation, a real browser toolbar, every MCP client, or every operating system. Say which level you actually verified: static check, offline/mocked test, isolated real-host install, or authenticated end-to-end round.
 
