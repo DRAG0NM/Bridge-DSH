@@ -25,7 +25,7 @@ Actual behavior / 实际行为：
 
 ## Environment / 环境
 
-- Bridge version or commit (this repo is `Bridge-DSH` (package `@drag0nm/bridge-dsh`), current `0.3.0`) / 插件版本或 commit（本仓库为 `Bridge-DSH`（包名 `@drag0nm/bridge-dsh`），当前 `0.3.0`）：
+- Bridge version or commit (this repo is `Bridge-DSH` (package `@drag0nm/bridge-dsh`), current `0.3.2`) / 插件版本或 commit（本仓库为 `Bridge-DSH`（包名 `@drag0nm/bridge-dsh`），当前 `0.3.2`）：
 - Harness version and profile (`web` or `desktop`, expected `engines.dsh >=0.2.2-rc.1 <0.2.3`) / Harness 版本与 profile（`web` 或 `desktop`，预期 `engines.dsh >=0.2.2-rc.1 <0.2.3`）：
 - Operating system / 操作系统：
 - Node.js version / Node.js 版本：

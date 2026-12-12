@@ -2,7 +2,7 @@
 
 [English](configuration.md) | 简体中文 | [README](../README.zh-CN.md)
 
-本文描述 **Bridge-DSH（`@drag0nm/bridge-dsh`）0.3.1**，面向 Harness **`web` 与 `desktop` profile**（0.2.2+，`engines.dsh >=0.2.2-rc.1 <0.2.3`）。两个 profile 共用同一份产物与工具栏。用 `harness_status` 检查当前配置和存储状态，用 `bridge_doctor` 做只读自检，用 `list_models` 查看当前允许调用方选择的模型。
+本文描述 **Bridge-DSH（`@drag0nm/bridge-dsh`）0.3.2**，面向 Harness **`web` 与 `desktop` profile**（0.2.2+，`engines.dsh >=0.2.2-rc.1 <0.2.3`）。两个 profile 共用同一份产物与工具栏。用 `harness_status` 检查当前配置和存储状态，用 `bridge_doctor` 做只读自检，用 `list_models` 查看当前允许调用方选择的模型。
 
 ## 模型选择
 

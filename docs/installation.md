@@ -2,7 +2,7 @@
 
 English | [简体中文](installation.zh-CN.md) | [README](../README.md)
 
-These instructions describe bridge **0.3.1** for DeepSeek Harness **`web` and `desktop` profiles** (0.2.2+). One `dist-package/` serves both profiles.
+These instructions describe bridge **0.3.2** for DeepSeek Harness **`web` and `desktop` profiles** (0.2.2+). One `dist-package/` serves both profiles.
 
 ## Requirements and compatibility
 
@@ -158,7 +158,7 @@ These tools inspect bridge/Harness state; they do not launch an agent task. A su
 4. Update the checkout, install locked dependencies, rebuild, and re-add `dist-package/` if its path changed.
 5. Restart the host (`dsh web` or the desktop app), reconnect the client, and repeat the state checks above.
 
-Update the **plugin and the entire relay `bin/` directory together**. Version 0.3.1 uses `tls-pinned-v3`; it does not fall back to older plaintext or PSK handshakes. Copying only `stdio.mjs` is insufficient because it imports `pipe-tls.mjs`.
+Update the **plugin and the entire relay `bin/` directory together**. Version 0.3.2 uses `tls-pinned-v3`; it does not fall back to older plaintext or PSK handshakes. Copying only `stdio.mjs` is insufficient because it imports `pipe-tls.mjs`.
 
 ### Version requirements and exemptions
 
@@ -168,7 +168,7 @@ The current range `>=0.2.2-rc.1 <0.2.3` accepts `0.2.2-rc.1` through `0.2.2-rc.N
 
 ```sh
 # Use the profile you run (web or desktop)
-dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.1 --dsh-version 0.2.2-rc.5 --accept-risk
+dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.2 --dsh-version 0.2.2-rc.5 --accept-risk
 ```
 
 Exemptions are stored in the profile's `compatibility.json` and must be re-granted for each plugin/runtime version pair. Prefer updating the supported range over granting exemptions.

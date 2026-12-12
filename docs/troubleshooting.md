@@ -4,7 +4,7 @@ English | [简体中文](troubleshooting.zh-CN.md) | [README](../README.md)
 
 ## Start here
 
-Record the bridge version (`0.3.1` or a commit), Harness version and profile (`web` or `desktop`), Node version, operating system, and MCP client/version. Call `bridge_doctor` and read the relevant, redacted portion of `$DSH_HOME/mcp-bridge/bridge.log`. Never share the token file or a complete private session archive.
+Record the bridge version (`0.3.2` or a commit), Harness version and profile (`web` or `desktop`), Node version, operating system, and MCP client/version. Call `bridge_doctor` and read the relevant, redacted portion of `$DSH_HOME/mcp-bridge/bridge.log`. Never share the token file or a complete private session archive.
 
 `bridge_doctor` reports `status`, `issues[]`, storage-root validity, endpoint/token readability, ledger/live counts (owned / unowned-ledger / external), task counts, model catalog, permission/approval services, and pending deletions. It never prints the secret.
 
@@ -31,7 +31,7 @@ DSH evaluates `engines.dsh` from the built `dist-package/package.json`. The curr
 
   ```sh
   # Use the profile you run (web or desktop)
-  dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.1 --dsh-version 0.2.2-rc.5 --accept-risk
+  dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.2 --dsh-version 0.2.2-rc.5 --accept-risk
   ```
 
   Exemptions are per exact plugin version and runtime version; re-grant after either changes. Do not hand-edit profile files to bypass the check.
@@ -75,7 +75,7 @@ Client timeouts, bridge wait limits, and task cancellation are different. See [l
 
 ## Cleanup limitation and pending deletions
 
-**0.3.1 refuses all plugin permanent-deletion execution.** Neither `confirm: true`, a preview token, the toolbar, a legacy mailbox command, nor automatic maintenance can bypass this. If permanent deletion is required, inspect and handle it yourself in the official application or tools; those deletion flows have not been verified here. No `rm` workaround is recommended.
+**0.3.2 refuses all plugin permanent-deletion execution.** Neither `confirm: true`, a preview token, the toolbar, a legacy mailbox command, nor automatic maintenance can bypass this. If permanent deletion is required, inspect and handle it yourself in the official application or tools; those deletion flows have not been verified here. No `rm` workaround is recommended.
 
 `autoCleanupDays` now controls automatic archival only; `0` disables it. Old `pending-deletes.json` data is retained byte-for-byte and never executed, cleared, or migrated as completed, regardless of the MCP switch or archival setting. `harness_status.permanentDeletion.pending` reports its count or an explicit unreadable state. Invalid JSON and read errors are not treated as an empty queue.
 

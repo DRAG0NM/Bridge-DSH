@@ -1,8 +1,8 @@
-# 开发与演进计划：Bridge-DSH 0.3.1（Web + Desktop 双端）
+# 开发与演进计划：Bridge-DSH 0.3.2（Web + Desktop 双端）
 
 本文记录 Bridge-DSH（`@drag0nm/bridge-dsh`）的演进阶段、实测结果、兼容矩阵与架构边界。
 
-- 当前版本：`0.3.1`（`@drag0nm/bridge-dsh`，单包同时面向 `web` 与 `desktop` profile）
+- 当前版本：`0.3.2`（`@drag0nm/bridge-dsh`，单包同时面向 `web` 与 `desktop` profile）
 - 目标 Harness：`engines.dsh >=0.2.2-rc.1 <0.2.3`
 - 早期基础参考：部分早期桥梁机制借鉴自 `FishCityBee/dsh-mcp-bridge`（MIT），独立维护与重构记录见下文
 - 记录时间：2026-12-09
@@ -131,6 +131,13 @@ rc.5 兼容（只读）结论：
 - **离线门禁与隔离 DSH 实测**：`npm run check` 退出码 0；在 `dsh 0.2.2-rc.5` 隔离 `web` profile 下通过 `bin/stdio.mjs` 实测返回 `@drag0nm/bridge-dsh@0.3.1` 与更新后的 16 个工具描述。
 - **Antigravity 实测（`agy.exe 1.5.25`）**：验证 `agy mcp add` / `list` / `disable` / `enable` 会保留 `mcp_config.json` 中手动设置的 `timeoutSeconds` 与 `eager` 字段；HTTP 端点 `initialize` 与 `tools/list` 正常缓存全部 16 个工具 Schema 且容忍 GET 405；`agy --print` 因本地 `request-review` 权限门拦截工具执行属于预期安全边界，未越权放行。
 - **文档同步**：更新 `README.md`、`README.zh-CN.md`、`docs/{installation,configuration,usage,troubleshooting}{,.zh-CN}.md`、`docs/design.md` 与本文件至 `0.3.1`，补齐 Antigravity 接入、超时与恢复说明。
+
+### Wave 9：并发状态机、中转稳定性与 `0.3.2` 发布
+
+- **路由信号与 `settling` 修复**：`routeControl` 增加 `reset()`，在 `createAgent` / `continueAgent`（resume）失败兜底以及 `follow` / `launch` `finally` 中仅对匹配信号重置并释放门控；`waitForAny` / `wait_task` / `wait_any` 与 `TaskStore`（`isProtected`）统一等待正在排空的 `cancelled` 运行时并在排空期间保留 `nextAction: 'wait_task'` 与历史保护；移除卸载时的强空解引用。
+- **同会话并发状态拆离**：拆离 `reservedSessions()` 与 `executingSessions`，将终端归因、`durable` 写入及 `executing` / `runtimes` 清理收进 `withSessionLock` 内部，消除同会话双排队或交接窗口期误触发 `SESSION_BUSY`；`follow` 延后挂载 `abort` 监听避免预检取消误伤外部 UI 轮次。
+- **中转与本地安全边界**：`bin/stdio.mjs` 拒绝非有限/负数 `DSH_MCP_BRIDGE_WAIT_MS`、先摘除重连监听器再 `resolve` 并在统一窗口内先轮询 `token()` 再连接；`removeStaleSocket` 仅允许清理 `lstat().isSocket()` 节点；`publishEndpoint` 串行化写入；HTTP 端点严格匹配 `/mcp` 并对非 loopback `Origin` / `Host` 返回 403。
+- **门面与文档收尾**：清理无引用截图、6 语 README 补全 `delegation` 导航并收拢 0.2.x 历史审计链接至本文件、CI 与贡献指南统一 7 套离线测试计数。
 
 ---
 

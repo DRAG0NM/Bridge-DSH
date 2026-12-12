@@ -1,6 +1,6 @@
-# 架构设计：Bridge-DSH 0.3.1
+# 架构设计：Bridge-DSH 0.3.2
 
-本文是 Bridge-DSH（`@drag0nm/bridge-dsh`）的主架构设计稿。适用版本：`0.3.1`；目标 Harness：`web` 与 `desktop` profile（0.2.2+），`engines.dsh >=0.2.2-rc.1 <0.2.3`，同一份 `dist-package/` 双端通用。
+本文是 Bridge-DSH（`@drag0nm/bridge-dsh`）的主架构设计稿。适用版本：`0.3.2`；目标 Harness：`web` 与 `desktop` profile（0.2.2+），`engines.dsh >=0.2.2-rc.1 <0.2.3`，同一份 `dist-package/` 双端通用。
 
 验证与覆盖说明：
 
