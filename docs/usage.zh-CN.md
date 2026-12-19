@@ -2,7 +2,7 @@
 
 [English](usage.md) | 简体中文 | [README](../README.zh-CN.md)
 
-本文对应桥接插件 **0.3.2**，面向 Harness **`web` 与 `desktop` profile**（0.2.2+）。两个 profile 暴露同一套 16 个工具；本仓库的本地验证在 `0.2.2-rc.5` Web 上完成。模型／审批配置见[配置与权限](configuration.zh-CN.md)；架构与会话所有权不变量见[设计文档](design.md)。
+本文对应桥接插件 **0.4.0**，面向 Harness **`web` 与 `desktop` profile**（`>=0.3.0-rc.4 <0.3.1`）。两个 profile 暴露同一套 16 个工具；本仓离线验证已切至 `0.3.0-rc.4` 契约，历史 Web 浏览器实机记录保留在 `0.2.2-rc.5`（见[开发计划](development-plan.md)）。模型／审批配置见[配置与权限](configuration.zh-CN.md)；架构与会话所有权不变量见[设计文档](design.md)。
 
 ## 第一个任务
 

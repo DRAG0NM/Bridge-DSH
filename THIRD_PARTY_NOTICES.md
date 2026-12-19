@@ -11,7 +11,7 @@ No source code from `DRAG0NM/Pare-DSH` is included. That project is referenced o
 
 ## Code bundled into `dist-package/lib/index.js`
 
-The host bundle inlines its non-`@deepseek-ai/*` runtime dependencies. At `0.3.0` these include:
+The host bundle inlines its non-`@deepseek-ai/*` runtime dependencies. At `0.4.0` these include:
 
 | Package | License | Role |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ The browser half externalizes the shell-provided platform modules and inlines th
 
 ## Dependencies provided by DeepSeek Harness
 
-The plugin declares `@deepseek-ai/dsh-agent`, `dsh-llm`, `dsh-session`, `dsh-user-approval`, `dsh-api-remotes`, `dsh-client-ui-layout`, `dsh-client-ui-workspace`, and related `@deepseek-ai/dsh-*` packages as peers. They are installed and licensed by the Harness distribution (all published as MIT at `0.2.2-rc.1` / `0.2.2-rc.5`). Their own notices apply.
+The plugin declares `@deepseek-ai/dsh-agent`, `dsh-llm`, `dsh-session`, `dsh-user-approval`, `dsh-api-remotes`, `dsh-client-ui-layout`, `dsh-client-ui-workspace`, and related `@deepseek-ai/dsh-*` packages as peers. They are installed and licensed by the Harness distribution (all published as MIT at `0.3.0-rc.4`). Their own notices apply.
 
 ## Build and development tooling (not shipped)
 

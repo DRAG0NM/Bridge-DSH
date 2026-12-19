@@ -58,9 +58,16 @@ await test('read started during save cannot overwrite acknowledged settings',asy
  const read=gate(),write=gate();let calls=0,visible;const s=new SettingsSync({read:()=>++calls===1?Promise.resolve({model:'a'}):read.promise,write:()=>write.promise,publish:v=>visible=v});await s.load();const saving=s.save({model:'b'}),loading=s.load();write.resolve({model:'b'});await saving;read.resolve({model:'a'});await loading;assert.equal(visible.model,'b')
 })
 await test('official approval outcomes: allow once, reject, ask, cancel and no persistent grant',async()=>{
- // 0.2.2-rc.1 registers the approval projection handle in [Service.init].
+ // 0.3.0-rc.4 registers the approval projection handle via ctx.sessionData.
  const services=new Context()
  services.provide('systemPrompt',{context(){},getContextOrder(){return 0}})
+ services.provide('sessionData',{
+  register(def){
+   const fold=subject=>subject.snapshotEvents().reduce((s,e)=>def.apply(s,e),def.init())
+   const handle={stateOf:fold,readerFor:subject=>()=>fold(subject),dispose:async()=>{}}
+   return Object.assign(()=>{},handle,{then:(res,rej)=>Promise.resolve(handle).then(res,rej)})
+  },
+ })
  new SessionProjectionRegistry(services)
  const service=new ApprovalService(services,{policy:'ask'})
  await service[Service.init]()

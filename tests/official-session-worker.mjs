@@ -9,7 +9,7 @@ const [runtime,home,id,mode]=process.argv.slice(2)
 if(!runtime||!home||!id||process.env.DSH_HOME!==resolve(home))throw new Error('ISOLATED_HOME_REQUIRED')
 const req=createRequire(join(runtime,'package.json'))
 const version=req('@deepseek-ai/dsh-session-persistence-jsonl/package.json').version
-if(version!=='0.2.1-rc.2')throw new Error('PINNED_BACKEND_VERSION_REQUIRED')
+if(!/^0\.3\.0(?:-rc\.(?:[4-9]|\d{2,}))?$/.test(version))throw new Error('PINNED_BACKEND_VERSION_REQUIRED')
 const {Context}=await import(pathToFileURL(req.resolve('@deepseek-ai/cordis')))
 const backend=await import(pathToFileURL(req.resolve('@deepseek-ai/dsh-session-persistence-jsonl')))
 const {SESSION_FORMAT_VERSION}=await import(pathToFileURL(req.resolve('@deepseek-ai/dsh-session')))

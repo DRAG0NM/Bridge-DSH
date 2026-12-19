@@ -61,13 +61,20 @@ const cancelled = []
 // Faithful offline seams: persisted request headers, actual official approval
 // decisions, cancellation, and turn/end are independent from whenIdle.
 const knownSessions = new Map()
-// 0.2.2-rc.1 registers each service's durable projection handle in
-// [Service.init], so both run on a real Cordis context instead of a stub.
+// 0.3.0-rc.4 registers each service's durable projection handle via ctx.sessionData,
+// so both run on a real Cordis context with an in-memory sessionData fold provider.
 const services = new Context()
 services.provide('systemPrompt', { context() {}, getContextOrder() { return 0 } })
 const shell = { sandboxMode: 'workspace-write' }
 services.provide('shell', shell)
 services.provide('agents', { list: () => [] })
+services.provide('sessionData', {
+  register(def) {
+    const fold = subject => subject.snapshotEvents().reduce((s, e) => def.apply(s, e), def.init())
+    const handle = { stateOf: fold, readerFor: subject => () => fold(subject), dispose: async () => {} }
+    return Object.assign(() => {}, handle, { then: (res, rej) => Promise.resolve(handle).then(res, rej) })
+  },
+})
 new SessionProjectionRegistry(services)
 const approval = new ApprovalService(services, { policy: 'ask' })
 await approval[Service.init]()

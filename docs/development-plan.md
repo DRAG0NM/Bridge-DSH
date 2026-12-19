@@ -1,9 +1,9 @@
-# 开发与演进计划：Bridge-DSH 0.3.2（Web + Desktop 双端）
+# 开发与演进计划：Bridge-DSH 0.4.0（Web + Desktop 双端）
 
 本文记录 Bridge-DSH（`@drag0nm/bridge-dsh`）的演进阶段、实测结果、兼容矩阵与架构边界。
 
-- 当前版本：`0.3.2`（`@drag0nm/bridge-dsh`，单包同时面向 `web` 与 `desktop` profile）
-- 目标 Harness：`engines.dsh >=0.2.2-rc.1 <0.2.3`
+- 当前版本：`0.4.0`（`@drag0nm/bridge-dsh`，单包同时面向 `web` 与 `desktop` profile）
+- 目标 Harness：`engines.dsh >=0.3.0-rc.4 <0.3.1`（`engines.node ^24.22.3 || >=26.13.1`）
 - 早期基础参考：部分早期桥梁机制借鉴自 `FishCityBee/dsh-mcp-bridge`（MIT），独立维护与重构记录见下文
 - 记录时间：2026-12-09
 
@@ -139,11 +139,27 @@ rc.5 兼容（只读）结论：
 - **中转与本地安全边界**：`bin/stdio.mjs` 拒绝非有限/负数 `DSH_MCP_BRIDGE_WAIT_MS`、先摘除重连监听器再 `resolve` 并在统一窗口内先轮询 `token()` 再连接；`removeStaleSocket` 仅允许清理 `lstat().isSocket()` 节点；`publishEndpoint` 串行化写入；HTTP 端点严格匹配 `/mcp` 并对非 loopback `Origin` / `Host` 返回 403。
 - **门面与文档收尾**：清理无引用截图、6 语 README 补全 `delegation` 导航并收拢 0.2.x 历史审计链接至本文件、CI 与贡献指南统一 7 套离线测试计数。
 
+### Wave 10：切换 DeepSeek Harness `0.3.0-rc.4` 与 `0.4.0` 准备
+
+- **引擎与依赖升级**：切至 `engines.dsh >=0.3.0-rc.4 <0.3.1`、`engines.node ^24.22.3 || >=26.13.1`（放弃 `<0.3.0` 兼容），17 个 `@deepseek-ai/dsh-*` 依赖升至 `0.3.0-rc.4`，`@deepseek-ai/cordis` 升至 `~4.2.1`，`@deepseek-ai/schemastery` 升至 `~3.20.1`，非 major 依赖更新 `@modelcontextprotocol/sdk@^1.32.3`、`typescript@^7.1.2`、`@types/node@^26.6.12`；CI 切至 Node 24；`build.mjs` 与 `scripts/verify-dist.mjs` 同步严格范围校验与 `engines.node` 校验；`npm run check` 去除重复构建。
+- **0.3.0 破坏性 API 适配**：
+  - 客户端 `remote.session.modelCatalog()` 迁移为 **`remote.models.catalog()`**（`inject` 改为 `remote.models`，并增订 `llm/models-updated` 事件）。
+  - 离线测试夹具为 `SessionProjectionRegistry` 补齐 `0.3.0-rc.4` 新增的 `ctx.sessionData` 内存折叠依赖。
+  - `tests/maintenance.mjs` 兼容 `dsh-workspace@0.3.0-rc.4` 归档后触发 `workspace/session-archived` 通知的新行为（并保留 `workspace/session-stop === 0` 断言）。
+  - `tests/official-session-worker.mjs` 从旧 `0.2.1-rc.2` 更新至 `0.3.0-rc.4+`。
+- **顺手修复与增强**：
+  - `src/index.ts`：`taskView` / `inspectTask` / `list_tasks` 的 `summary` 改为按 `isLive()` 输出，修复 `settling` 状态“停止中（等待智能体排空）”文案死代码。
+  - `src/index.ts`：区分 `dsh-session@0.3.0-rc.4` 新增的 `TurnEndReason`（`interrupted`、`forked`），避免落入笼统缺省文案。
+  - `src/index.ts`：`continueAgent` 在 `subagent` 之外同步拒绝 `0.3.0` 新增的 `side` 与 `rewind` 来源（`NON_CONTINUABLE_ORIGIN`）。
+  - `src/doctor.ts` / `src/index.ts` / `src/client/doctor-panel.tsx`：新增 `runtime`（`bridgeVersion`、`nodeVersion`、`dshVersion`）自检展示。
+  - `src/client/index.tsx`：mailbox `poll` 定时器在发送失败、超时、完成及插件卸载时立即清理。
+- **验证状态**：离线 `npm run check` 全绿（`tsc -p .`、`build.mjs`、smoke 35/35、units 11/11、regression 68/68、pipe-security 11/11 + 1 win32 skip、recheck 16/16、maintenance 20/20、toolbar-inspect 3/3、`verify-dist`）。本机当前 Node 为 `v24.16.0`（低于 `0.3.0-rc.4` 要求的 `^24.22.3 || >=26.13.1`），`0.3.0-rc.4` 真机宿主与浏览器交互复测待升级 Node 环境后补测。
+
 ---
 
 ## 3. 兼容矩阵
 
-| 项目 | 0.2.2-rc.1 | 0.2.2-rc.5 | 说明 |
+| 项目 | 0.2.2-rc.1 / rc.5（历史 0.3.2） | 0.3.0-rc.4（当前 0.4.0） | 说明 |
 | --- | --- | --- | --- |
 | 离线全套（本仓库） | ✅ 实测 | —（离线依赖固定 rc.1） | `npm run check`（含 `toolbar-inspect.mjs` 与 `verify-dist.mjs`） |
 | 隔离安装 + 启动 + 管道 + 16 MCP 工具 + Web 资产 | — | ✅ 实测 | 临时 `DSH_HOME`，无凭证 |

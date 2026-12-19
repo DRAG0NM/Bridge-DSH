@@ -4,7 +4,7 @@ English | [简体中文](troubleshooting.zh-CN.md) | [README](../README.md)
 
 ## Start here
 
-Record the bridge version (`0.3.2` or a commit), Harness version and profile (`web` or `desktop`), Node version, operating system, and MCP client/version. Call `bridge_doctor` and read the relevant, redacted portion of `$DSH_HOME/mcp-bridge/bridge.log`. Never share the token file or a complete private session archive.
+Record the bridge version (`0.4.0` or a commit), Harness version and profile (`web` or `desktop`), Node version, operating system, and MCP client/version. Call `bridge_doctor` and read the relevant, redacted portion of `$DSH_HOME/mcp-bridge/bridge.log`. Never share the token file or a complete private session archive.
 
 `bridge_doctor` reports `status`, `issues[]`, storage-root validity, endpoint/token readability, ledger/live counts (owned / unowned-ledger / external), task counts, model catalog, permission/approval services, and pending deletions. It never prints the secret.
 
@@ -14,7 +14,7 @@ When upgrading an older installation with pending deletions, read [Cleanup limit
 
 1. Confirm the intended Harness host is running (`dsh --profile web` or the desktop app) and the plugin loaded.
 2. Check the client points to the actual `dist-package/bin/stdio.mjs`, with `pipe-tls.mjs` beside it.
-3. Confirm the client can launch Node 22.19+; GUI applications may have a different `PATH`.
+3. Confirm the client can launch Node 24.22.3+; GUI applications may have a different `PATH`.
 4. Confirm the relay and Harness use the same account, `DSH_HOME`, endpoint, and token configuration.
 5. After an upgrade, reconnect the MCP client. Old relay processes do not automatically become new ones.
 
@@ -24,14 +24,14 @@ If `bridge_doctor` says the endpoint file is missing, the plugin did not reach i
 
 ## The plugin was refused or disabled for its `engines.dsh`
 
-DSH evaluates `engines.dsh` from the built `dist-package/package.json`. The current range is `>=0.2.2-rc.1 <0.2.3`. An exact pin such as `0.2.2-rc.1` does **not** satisfy `0.2.2-rc.5`, and an unsupported plugin is refused at install or disabled at profile startup.
+DSH evaluates `engines.dsh` from the built `dist-package/package.json`. The current range is `>=0.3.0-rc.4 <0.3.1`. Earlier `0.2.2-rc.x` builds are no longer supported by `0.4.0`, and an unsupported plugin is refused at install or disabled at profile startup.
 
 - Prefer a bridge build whose range includes your Harness version.
 - If you deliberately accept the risk for an exact pair, grant it explicitly:
 
   ```sh
   # Use the profile you run (web or desktop)
-  dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.2 --dsh-version 0.2.2-rc.5 --accept-risk
+  dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.4.0 --dsh-version 0.3.0-rc.4 --accept-risk
   ```
 
   Exemptions are per exact plugin version and runtime version; re-grant after either changes. Do not hand-edit profile files to bypass the check.
@@ -65,7 +65,7 @@ Client timeouts, bridge wait limits, and task cancellation are different. See [l
 - **`SESSION_NOT_MANAGED`:** the session is live but not in the bridge ledger, or a disk restore was attempted for a non-bridge session. Use a session returned by the bridge.
 - **`SESSION_BUSY`:** the session is running, or another bridge task still holds it. Wait for it to settle; do not force it with deletion.
 - **`UNOWNED_LIVE_SESSION`:** the live agent belongs to Harness or another component. The bridge will not dispose it. Continue it with its `sessionId`, or close it in Harness before retrying a release.
-- **`SUBAGENT_NOT_CONTINUABLE`:** sessions created by a subagent (`origin: "subagent"`) cannot be continued through this bridge.
+- **`SUBAGENT_NOT_CONTINUABLE` / `NON_CONTINUABLE_ORIGIN`:** sessions created by a subagent (`origin: "subagent"`) or non-primary origin (`"side"`, `"rewind"`) cannot be continued through this bridge.
 - **`SESSION_CHANGED`:** the live state changed during preparation. Re-read `list_sessions` and retry.
 - **`UNSUPPORTED_SESSION_STORAGE`:** this version only supports the checked `$DSH_HOME/sessions` JSONL root for session operations. Do not move files or bypass validation to force compatibility.
 
@@ -75,7 +75,7 @@ Client timeouts, bridge wait limits, and task cancellation are different. See [l
 
 ## Cleanup limitation and pending deletions
 
-**0.3.2 refuses all plugin permanent-deletion execution.** Neither `confirm: true`, a preview token, the toolbar, a legacy mailbox command, nor automatic maintenance can bypass this. If permanent deletion is required, inspect and handle it yourself in the official application or tools; those deletion flows have not been verified here. No `rm` workaround is recommended.
+**0.4.0 refuses all plugin permanent-deletion execution.** Neither `confirm: true`, a preview token, the toolbar, a legacy mailbox command, nor automatic maintenance can bypass this. If permanent deletion is required, inspect and handle it yourself in the official application or tools; those deletion flows have not been verified here. No `rm` workaround is recommended.
 
 `autoCleanupDays` now controls automatic archival only; `0` disables it. Old `pending-deletes.json` data is retained byte-for-byte and never executed, cleared, or migrated as completed, regardless of the MCP switch or archival setting. `harness_status.permanentDeletion.pending` reports its count or an explicit unreadable state. Invalid JSON and read errors are not treated as an empty queue.
 

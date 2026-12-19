@@ -2,12 +2,12 @@
 
 [English](installation.md) | 简体中文 | [README](../README.zh-CN.md)
 
-本文对应桥接插件 **0.3.2**，面向 DeepSeek Harness **`web` 与 `desktop` profile**（0.2.2+）。同一份 `dist-package/` 同时用于两个 profile。
+本文对应桥接插件 **0.4.0**，面向 DeepSeek Harness **`web` 与 `desktop` profile**（`0.3.0-rc.4+`）。同一份 `dist-package/` 同时用于两个 profile。
 
 ## 环境要求与兼容性
 
-- DeepSeek Harness **0.2.2+**，含你使用的 profile（`web` 或 `desktop`）与 CLI（`dsh`）。兼容范围为 **`engines.dsh >=0.2.2-rc.1 <0.2.3`**，`web` 与 `desktop` 均安装同一份 `@drag0nm/bridge-dsh` 产物。
-- Node.js **22.19 或更高版本**，以及能够在 Harness 同一台电脑上启动本地 stdio 服务的 MCP 客户端；从源码构建时还需 npm 和 Git。
+- DeepSeek Harness **0.3.0-rc.4+**，含你使用的 profile（`web` 或 `desktop`）与 CLI（`dsh`）。兼容范围为 **`engines.dsh >=0.3.0-rc.4 <0.3.1`**，`web` 与 `desktop` 均安装同一份 `@drag0nm/bridge-dsh` 产物。
+- Node.js **24.22.3 或更高版本**（`^24.22.3 || >=26.13.1`），以及能够在 Harness 同一台电脑上启动本地 stdio 服务的 MCP 客户端；从源码构建时还需 npm 和 Git。
 
 不意味着支持其他 Harness 版本、profile、客户端或操作系统。详见[兼容矩阵](development-plan.md#3-兼容矩阵)。
 
@@ -20,7 +20,7 @@
 dsh plugin --profile web add @drag0nm/bridge-dsh
 dsh --profile web
 
-# Desktop profile（0.2.2+ desktop 构建）
+# Desktop profile（0.3.0-rc.4+ desktop 构建）
 dsh plugin --profile desktop add @drag0nm/bridge-dsh
 ```
 
@@ -46,11 +46,11 @@ npm run build
 dsh plugin --profile web add "/绝对路径/Bridge-DSH/dist-package"
 dsh --profile web
 
-# Desktop profile（0.2.2+ desktop 构建）
+# Desktop profile（0.3.0-rc.4+ desktop 构建）
 dsh plugin --profile desktop add "/绝对路径/Bridge-DSH/dist-package"
 ```
 
-两种情况安装的是同一份产物；client manifest 声明 `dsh.client.platform: "web"`，0.2.2+ 的两个宿主都按此消费。插件包名为 `@drag0nm/bridge-dsh`，并在 profile 组合配置中插入 `id: mcp-bridge` 的桥接条目。`id` 为兼容既有设置命名空间而刻意保留。
+两种情况安装的是同一份产物；client manifest 声明 `dsh.client.platform: "web"`，0.3.0-rc.4+ 的两个宿主都按此消费。插件包名为 `@drag0nm/bridge-dsh`，并在 profile 组合配置中插入 `id: mcp-bridge` 的桥接条目。`id` 为兼容既有设置命名空间而刻意保留。
 
 首次成功启动后，插件创建 `$DSH_HOME/harness-mcp-token.txt` 并发布 `$DSH_HOME/mcp-bridge/endpoint.json`。`$DSH_HOME` 默认是 `~/.dsh`。MCP 中转脚本应使用相同账号和数据目录，或明确配置为连接目标实例。
 
@@ -158,17 +158,17 @@ Windows 路径使用正斜杠，可以避免 JSON 和 TOML 中的反斜杠转义
 4. 更新源码、安装锁定依赖并重新构建；产物路径改变时重新 `add`。
 5. 重启宿主（`dsh web` 或桌面应用）、重连客户端，并重复上述状态检查。
 
-**插件与整个中转脚本 `bin/` 目录必须一起更新。** 0.3.2 使用 `tls-pinned-v3`，不会降级兼容旧明文或 PSK 握手。不能只复制 `stdio.mjs`，因为它还导入 `pipe-tls.mjs`。
+**插件与整个中转脚本 `bin/` 目录必须一起更新。** 0.4.0 使用 `tls-pinned-v3`，不会降级兼容旧明文或 PSK 握手。不能只复制 `stdio.mjs`，因为它还导入 `pipe-tls.mjs`。
 
 ### 版本要求与豁免
 
 DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断（仅当它缺失时才看 `@deepseek-ai/dsh-*` peers）。不满足时，插件管理器会拒绝安装；CLI 安装的插件会在 profile 启动时被禁用，直到授予豁免。
 
-当前范围 `>=0.2.2-rc.1 <0.2.3` 接受 `0.2.2-rc.1` 到 `0.2.2-rc.N`（rc.1 与 rc.5 已实测）。如确有需要运行范围外版本，可使用精确成对豁免：
+当前范围 `>=0.3.0-rc.4 <0.3.1` 接受 `0.3.0-rc.4` 到 `0.3.0`。如确有需要运行范围外版本，可使用精确成对豁免：
 
 ```sh
 # 换成你使用的 profile（web 或 desktop）
-dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.2 --dsh-version 0.2.2-rc.5 --accept-risk
+dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.4.0 --dsh-version 0.3.0-rc.4 --accept-risk
 ```
 
 豁免写入 profile 的 `compatibility.json`，每对插件／运行时版本都要重新授予。能更新支持范围时，优先更新范围而不是授予豁免。

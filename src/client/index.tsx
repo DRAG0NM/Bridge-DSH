@@ -115,12 +115,12 @@ function parseJson<T>(raw: string | undefined): T | undefined {
 }
 
 export const name = 'mcp-bridge-toolbar'
-export const inject = ['slots', 'remote', 'remote.session', 'remote.settings', 'remote.permissionPresets']
+export const inject = ['slots', 'remote', 'remote.models', 'remote.settings', 'remote.permissionPresets']
 
 export function apply(ctx: Context): void {
   const { slots, remote } = ctx
   const store = createStore<BridgeState>({ catalog: null, permissions: null, settings: null, error: null, saving: false })
-  const pending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
+  const pending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; poll: ReturnType<typeof setInterval> }>()
 
   const settleCommands = (settings: Settings) => {
     const reply = parseJson<{ id: string; ok: boolean; result?: unknown; error?: string }>(settings.commandResult)
@@ -128,13 +128,14 @@ export function apply(ctx: Context): void {
     if (!reply || !waiter) return
     pending.delete(reply.id)
     clearTimeout(waiter.timer)
+    clearInterval(waiter.poll)
     if (reply.ok) waiter.resolve(reply.result)
     else waiter.reject(new Error(reply.error ?? '执行失败'))
   }
 
   const loadCatalog = async () => {
     try {
-      store.update({ catalog: unwrap<Catalog>(await remote.session.modelCatalog()) })
+      store.update({ catalog: unwrap<Catalog>(await remote.models.catalog()) })
     } catch (error) {
       store.update({ error: `模型列表加载失败：${message(error)}` })
     }
@@ -171,18 +172,20 @@ export function apply(ctx: Context): void {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id)
+        clearInterval(poll)
         reject(new Error('Harness 没有响应（超过 60 秒）'))
       }, COMMAND_TIMEOUT_MS)
-      pending.set(id, { resolve, reject, timer })
       // Don't rely on settings/document-updated alone: re-read until the host answers.
       const poll = setInterval(() => {
         if (!pending.has(id)) clearInterval(poll)
         else void loadSettings()
       }, 1_000)
+      pending.set(id, { resolve, reject, timer, poll })
       const payload = JSON.stringify({ ...command, id, at: Date.now() })
       Promise.resolve(remote.settings.update(NS, { command: payload }, undefined)).then(unwrap).catch((error: unknown) => {
         pending.delete(id)
         clearTimeout(timer)
+        clearInterval(poll)
         reject(new Error(`发送失败：${message(error)}`))
       })
     })
@@ -198,7 +201,7 @@ export function apply(ctx: Context): void {
   void loadCatalog()
   void loadPermissions()
   void loadSettings()
-  for (const event of ['llm/adapters-updated', 'credentials/record-updated', 'credentials/reference-updated'] as const) {
+  for (const event of ['llm/adapters-updated', 'llm/models-updated', 'credentials/record-updated', 'credentials/reference-updated'] as const) {
     remote.$on(event, () => { void loadCatalog() })
   }
   remote.$on('settings/document-updated', () => { void loadSettings(); void loadCatalog(); void loadPermissions() })
@@ -212,7 +215,10 @@ export function apply(ctx: Context): void {
     document.head.appendChild(tag)
     return () => {
       tag.remove()
-      for (const waiter of pending.values()) clearTimeout(waiter.timer)
+      for (const waiter of pending.values()) {
+        clearTimeout(waiter.timer)
+        clearInterval(waiter.poll)
+      }
       pending.clear()
     }
   }, 'mcp-bridge: toolbar style')

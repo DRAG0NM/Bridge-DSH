@@ -10,7 +10,7 @@
 
 <p align="center">
   <img alt="npm" src="https://img.shields.io/npm/v/@drag0nm/bridge-dsh?style=flat-square&color=4D6BFE&labelColor=1F2328">
-  <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
+  <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.4%20%3C0.3.1-334155?style=flat-square&labelColor=1F2328">
   <img alt="プロファイル" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
   <img alt="MCP ツール" src="https://img.shields.io/badge/MCP%20tools-16-16A34A?style=flat-square&labelColor=1F2328">
   <img alt="ライセンス" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
@@ -18,7 +18,7 @@
 
 Antigravity、Claude Code、Codex から外部エージェントランタイムへコーディング作業を委任すると、次の 3 つの問題ですぐに行き詰まります。クライアントが実行中に無言でモデルや作業ディレクトリを切り替えてしまう、長時間タスクが見えない承認待ちで止まるか通信の瞬断で進捗を失う、ホストの再読み込みで既存セッションが `CONFIG_CONFLICT` になる、というものです。
 
-**Bridge-DSH** は DeepSeek Harness の右下にネイティブのコントロールパネル（設定・タスク・診断）を直接埋め込み、ローカルの相互認証済み TLS 1.3 パイプ（`tls-pinned-v3`）でサービスを公開します。モデルのルーティング、ワークスペース、新規セッション権限はすべてコントロールパネルで固定し、Web 画面からキュー・承認状態・自己診断結果をリアルタイムに確認できます。ワンクリックのキャンセル、アイドルハンドルの解放、再起動をまたぐセッション継続にも対応し、同一の `dist-package/` を `web` と `desktop` の両プロファイルで使えます（`0.2.2+`）。
+**Bridge-DSH** は DeepSeek Harness の右下にネイティブのコントロールパネル（設定・タスク・診断）を直接埋め込み、ローカルの相互認証済み TLS 1.3 パイプ（`tls-pinned-v3`）でサービスを公開します。モデルのルーティング、ワークスペース、新規セッション権限はすべてコントロールパネルで固定し、Web 画面からキュー・承認状態・自己診断結果をリアルタイムに確認できます。ワンクリックのキャンセル、アイドルハンドルの解放、再起動をまたぐセッション継続にも対応し、同一の `dist-package/` を `web` と `desktop` の両プロファイルで使えます（`0.3.0-rc.4+`）。
 
 ## コア機能マトリクス
 
@@ -48,7 +48,7 @@ Antigravity、Claude Code、Codex から外部エージェントランタイム�
     </td>
     <td width="33%" valign="top">
       <strong>1 つのパッケージで両プロファイル</strong><br>
-      DeepSeek Harness <code>&gt;=0.2.2-rc.1 &lt;0.2.3</code> 向けにビルドされ、同一の <code>dist-package/</code> を <code>--profile web</code> と <code>--profile desktop</code> の両方にそのままインストールできます。
+      DeepSeek Harness <code>&gt;=0.3.0-rc.4 &lt;0.3.1</code> 向けにビルドされ、同一の <code>dist-package/</code> を <code>--profile web</code> と <code>--profile desktop</code> の両方にそのままインストールできます。
     </td>
   </tr>
 </table>
@@ -84,13 +84,13 @@ Antigravity、Claude Code、Codex から外部エージェントランタイム�
 
 ## クイックスタート・インストール
 
-必要環境：Node.js **22.19+** と DeepSeek Harness **0.2.2+**（`>=0.2.2-rc.1 <0.2.3`）。ビルド済みの [`@drag0nm/bridge-dsh`](https://www.npmjs.com/package/@drag0nm/bridge-dsh) を利用中のプロファイルへ直接インストールします：
+必要環境：Node.js **24.22.3+**（`^24.22.3 || >=26.13.1`）と DeepSeek Harness **0.3.0-rc.4+**（`>=0.3.0-rc.4 <0.3.1`）。ビルド済みの [`@drag0nm/bridge-dsh`](https://www.npmjs.com/package/@drag0nm/bridge-dsh) を利用中のプロファイルへ直接インストールします：
 
 ```sh
 # Web プロファイル
 dsh plugin --profile web add @drag0nm/bridge-dsh
 
-# Desktop プロファイル（0.2.2+）
+# Desktop プロファイル（0.3.0-rc.4+）
 dsh plugin --profile desktop add @drag0nm/bridge-dsh
 ```
 

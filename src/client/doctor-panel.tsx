@@ -11,6 +11,11 @@ export type PendingDeleteState = 'empty' | 'retained' | 'unreadable'
 export interface DoctorReport {
   status: DoctorStatus
   issues: string[]
+  runtime?: {
+    bridgeVersion: string
+    nodeVersion: string
+    dshVersion: string | null
+  }
   enabled: boolean
   readyState: DoctorReadyState
   startupError: string | null
@@ -216,7 +221,12 @@ export function DoctorPanel({ doctor, loading, error, onRefresh }: DoctorPanelPr
         </div>
       </div>
 
-      <p className="dmb-footnote">仅展示脱敏运行态摘要；不输出令牌与敏感凭证。</p>
+      <p className="dmb-footnote">
+        {doctor.runtime
+          ? `Bridge v${doctor.runtime.bridgeVersion} · DSH ${doctor.runtime.dshVersion ?? '未知'} · Node ${doctor.runtime.nodeVersion} · `
+          : ''}
+        仅展示脱敏运行态摘要；不输出令牌与敏感凭证。
+      </p>
     </div>
   )
 }

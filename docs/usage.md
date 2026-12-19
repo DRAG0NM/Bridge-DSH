@@ -2,7 +2,7 @@
 
 English | [简体中文](usage.zh-CN.md) | [README](../README.md)
 
-This page documents bridge **0.3.2** for Harness **`web` and `desktop` profiles** (0.2.2+). Both profiles expose the same 16 tools; the local verification in this repository is on `0.2.2-rc.5` Web. For model/approval configuration see [configuration](configuration.md); for architecture and ownership invariants see [design](design.md).
+This page documents bridge **0.4.0** for Harness **`web` and `desktop` profiles** (`>=0.3.0-rc.4 <0.3.1`). Both profiles expose the same 16 tools; offline verification covers `0.3.0-rc.4` contracts, and earlier Web browser verification was recorded on `0.2.2-rc.5` (see [development plan](development-plan.md)). For model/approval configuration see [configuration](configuration.md); for architecture and ownership invariants see [design](design.md).
 
 ## First task
 

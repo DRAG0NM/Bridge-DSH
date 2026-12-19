@@ -10,7 +10,7 @@
 
 <p align="center">
   <img alt="npm" src="https://img.shields.io/npm/v/@drag0nm/bridge-dsh?style=flat-square&color=4D6BFE&labelColor=1F2328">
-  <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
+  <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.4%20%3C0.3.1-334155?style=flat-square&labelColor=1F2328">
   <img alt="支援環境" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
   <img alt="MCP 工具" src="https://img.shields.io/badge/MCP%20tools-16-16A34A?style=flat-square&labelColor=1F2328">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
@@ -18,7 +18,7 @@
 
 把程式任務從 Antigravity（反重力）、Claude Code 或 Codex 委派給外部代理時，最頭疼的是三件事：上游用戶端私自換模型或換目錄跑偏、長任務跑到一半遇到隱形審批卡死或瞬斷丟進度、Harness 重啟重載後原有會話接不回來直接報錯。
 
-**Bridge-DSH** 在 DeepSeek Harness 右下角直接嵌入一套原生控制面板（設定、任務、診斷），並透過本機雙向認證的 TLS 1.3 管線（`tls-pinned-v3`）對外提供服務。模型路由、工作區與新會話權限全部鎖在控制面入口，網頁端可即時觀測佇列、審批狀態與自檢結果，並支援單鍵取消、釋放閒置控制碼及跨重啟續跑——同一份 `dist-package/` 產物同時適用於 `web` 與 `desktop` 雙端（`0.2.2+`）。
+**Bridge-DSH** 在 DeepSeek Harness 右下角直接嵌入一套原生控制面板（設定、任務、診斷），並透過本機雙向認證的 TLS 1.3 管線（`tls-pinned-v3`）對外提供服務。模型路由、工作區與新會話權限全部鎖在控制面入口，網頁端可即時觀測佇列、審批狀態與自檢結果，並支援單鍵取消、釋放閒置控制碼及跨重啟續跑——同一份 `dist-package/` 產物同時適用於 `web` 與 `desktop` 雙端（`0.3.0-rc.4+`）。
 
 ## 功能亮點與核心能力
 
@@ -48,7 +48,7 @@
     </td>
     <td width="33%" valign="top">
       <strong>單包雙端適配</strong><br>
-      面向 DeepSeek Harness <code>&gt;=0.2.2-rc.1 &lt;0.2.3</code> 建置，同一份 <code>dist-package/</code> 可直接裝入 <code>--profile web</code> 與 <code>--profile desktop</code>。
+      面向 DeepSeek Harness <code>&gt;=0.3.0-rc.4 &lt;0.3.1</code> 建置，同一份 <code>dist-package/</code> 可直接裝入 <code>--profile web</code> 與 <code>--profile desktop</code>。
     </td>
   </tr>
 </table>
@@ -84,13 +84,13 @@
 
 ## 快速開始與安裝
 
-執行環境：Node.js **22.19+** 與 DeepSeek Harness **0.2.2+**（`>=0.2.2-rc.1 <0.2.3`）。直接透過 npm 安裝預建置好的 [`@drag0nm/bridge-dsh`](https://www.npmjs.com/package/@drag0nm/bridge-dsh)：
+執行環境：Node.js **24.22.3+**（`^24.22.3 || >=26.13.1`）與 DeepSeek Harness **0.3.0-rc.4+**（`>=0.3.0-rc.4 <0.3.1`）。直接透過 npm 安裝預建置好的 [`@drag0nm/bridge-dsh`](https://www.npmjs.com/package/@drag0nm/bridge-dsh)：
 
 ```sh
 # Web 版
 dsh plugin --profile web add @drag0nm/bridge-dsh
 
-# Desktop 桌面端（0.2.2+）
+# Desktop 桌面端（0.3.0-rc.4+）
 dsh plugin --profile desktop add @drag0nm/bridge-dsh
 ```
 

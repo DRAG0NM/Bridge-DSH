@@ -1,6 +1,6 @@
-# 架构设计：Bridge-DSH 0.3.2
+# 架构设计：Bridge-DSH 0.4.0
 
-本文是 Bridge-DSH（`@drag0nm/bridge-dsh`）的主架构设计稿。适用版本：`0.3.2`；目标 Harness：`web` 与 `desktop` profile（0.2.2+），`engines.dsh >=0.2.2-rc.1 <0.2.3`，同一份 `dist-package/` 双端通用。
+本文是 Bridge-DSH（`@drag0nm/bridge-dsh`）的主架构设计稿。适用版本：`0.4.0`；目标 Harness：`web` 与 `desktop` profile（`0.3.0-rc.4+`），`engines.dsh >=0.3.0-rc.4 <0.3.1`，`engines.node ^24.22.3 || >=26.13.1`，同一份 `dist-package/` 双端通用。
 
 验证与覆盖说明：
 
@@ -38,7 +38,7 @@ graph LR
     subgraph Local["本机"]
         R["stdio relay<br/>bin/stdio.mjs"]
         P["TLS 1.3 pinned pipe<br/>tls-pinned-v3"]
-        subgraph Host["dsh --profile web / desktop（0.2.2+ Harness 宿主）"]
+        subgraph Host["dsh --profile web / desktop（0.3.0-rc.4+ Harness 宿主）"]
             B["Bridge-DSH<br/>host half: src/index.ts"]
             A["Harness AgentRegistry<br/>live agents"]
             S["Session store / projections"]
@@ -50,7 +50,7 @@ graph LR
     P --> B
     B --> A
     B --> S
-    W -->|remote.settings / remote.session| B
+    W -->|remote.settings / remote.models| B
 ```
 
 ### 组件职责
@@ -70,8 +70,8 @@ graph LR
 ### 单包双端（方案一）
 
 - 一份 `dist-package/`（`@drag0nm/bridge-dsh`）同时装进 `--profile web` 与 `--profile desktop`；不在构建期分叉。
-- manifest 声明 `dsh.client.platform: "web"`，`engines.dsh` 统一为 `>=0.2.2-rc.1 <0.2.3`；`cordis.patch.yml` 的 `id: mcp-bridge` 保持不变。
-- `0.2.2+` Desktop 与 `0.2.2-rc.5` Web 共享同一前端（`lib/client.js`）与核心接口契约（agent/session/approval/permission 服务）。
+- manifest 声明 `dsh.client.platform: "web"`，`engines.dsh` 统一为 `>=0.3.0-rc.4 <0.3.1`；`cordis.patch.yml` 的 `id: mcp-bridge` 保持不变。
+- `0.3.0-rc.4+` Desktop 与 Web 共享同一前端（`lib/client.js`）与核心接口契约（agent/session/approval/permission 服务及 `remote.models.catalog()`）。
 
 ---
 
@@ -297,7 +297,7 @@ stateDiagram-v2
 
 1. `npm run typecheck`、`npm run build`、`npm run check` 退出码 0；7 套离线测试全绿；`scripts/verify-dist.mjs` 校验 dist 清单、patch、client loader 与 bin 语法。
 2. `git status --short` 只包含预期的源码/测试/文档改动，没有 `dist-package/`、`node_modules/`。
-3. 与目标 Harness 版本的兼容声明是**范围**（当前 `>=0.2.2-rc.1 <0.2.3`），且在真实宿主上完成安装、加载与 MCP 调用。
+3. 与目标 Harness 版本的兼容声明是**范围**（当前 `>=0.3.0-rc.4 <0.3.1`），并按实际环境记录离线与真机验证范围。
 4. 文档明确区分「离线门禁」「实机测试」与明确不支持的「架构边界」（跨进程永久删除等）。
 5. 涉及会话所有权、审批或删除的改动有对应回归用例（见 `tests/regression.mjs` 的 Issue #1 矩阵）。
 
@@ -305,8 +305,9 @@ stateDiagram-v2
 
 | 验证 / 能力项 | 状态 |
 | --- | --- |
-| 0.2.2-rc.1 离线全套（typecheck / build / 7 套测试含 `toolbar-inspect.mjs` / `verify-dist`） | 已通过 |
-| 0.2.2-rc.5 隔离安装、启动、管道、16 个 MCP 工具全过、Web client 资源 200 | 已通过（Wave 6） |
+| 0.3.0-rc.4 离线全套（typecheck / build / 7 套测试含 `toolbar-inspect.mjs` / `verify-dist`） | 已通过（`0.4.0`） |
+| 0.2.2-rc.5 隔离安装、启动、管道、16 个 MCP 工具全过、Web client 资源 200 | 历史记录（Wave 6） |
+| 0.3.0-rc.4 真机启动与浏览器 UI 复测 | 待 Node `>=24.22.3` 环境补测 |
 | Style A 三视图工具栏真实浏览器渲染与交互（`设置 / 任务 / 诊断` 与 `MCP` 胶囊零报错、零溢出） | 已通过（实机图 `toolbar-{settings,tasks,doctor}.png`） |
 | 跨进程永久删除 | **明确不支持（设计保护边界）** |
 
@@ -316,7 +317,7 @@ stateDiagram-v2
 
 1. **archive-only**：官方存储 API 没有可验证的跨进程安全删除边界，所有删除入口 fail-closed；归档保留文件/账本/工作区归属且可逆。
 2. **不伪造释放能力**：官方 disposer 是创建者持有的 capability；对非 owned live 只做只读复用，另设 `UNOWNED_LIVE_SESSION` 解释原因。
-3. **范围化 engines**：`engines.dsh` 被 DSH 的 `evaluatePluginCompatibility` 单独裁决；精确 `0.2.2-rc.1` 会拒绝 rc.5，故用 `>=0.2.2-rc.1 <0.2.3`（rc.1 与 rc.5 均已验证）。
+3. **范围化 engines**：`engines.dsh` 被 DSH 的 `evaluatePluginCompatibility` 单独裁决；`0.4.0` 仅面向 `0.3.0` 线，故使用 `>=0.3.0-rc.4 <0.3.1`，并同步 `engines.node` 为 `^24.22.3 || >=26.13.1`。
 4. **截断元信息**：结果长度上限保护上下文，同时显式给出 `textTruncated/totalTextLength` 等字段，避免调用方误以为拿到全量。
 5. **`settling` 与 `status[]`**：取消后的收敛与“按 interrupted/failed 找回”是断线恢复的真实需求，状态过滤与收敛标志比反复轮询更可靠。
 6. **保留 `id: mcp-bridge`**：设置命名空间与既有用户的 `cordis.patch.yml` 兼容；改名只动 repo/package/brand，不动 id。
@@ -328,7 +329,7 @@ stateDiagram-v2
 ## 13. 参考
 
 - 早期组件版权声明：[`FishCityBee/dsh-mcp-bridge`](https://github.com/FishCityBee/dsh-mcp-bridge)（MIT，见 `THIRD_PARTY_NOTICES.md`）。
-- Harness 官方包：`@deepseek-ai/dsh-agent`、`dsh-user-approval`、`dsh-permission-presets`、`dsh-session-projection`（`0.2.2-rc.1/rc.5`）。
+- Harness 官方包：`@deepseek-ai/dsh-agent`、`dsh-user-approval`、`dsh-permission-presets`、`dsh-session-projection`（`0.3.0-rc.4`）。
 - 工程成熟度参照（**仅规范，不取设计**）：[`DRAG0NM/Pare-DSH`](https://github.com/DRAG0NM/Pare-DSH)。
 - 版本演进与实测记录：[`docs/development-plan.md`](development-plan.md)。
 - Style A 三视图实机图：[`docs/images/toolbar-settings.png`](images/toolbar-settings.png)、[`docs/images/toolbar-tasks.png`](images/toolbar-tasks.png)、[`docs/images/toolbar-doctor.png`](images/toolbar-doctor.png)（完整窗口见 [`docs/images/toolbar.png`](images/toolbar.png)，`0.2.2-rc.5` Web 真实浏览器验证）。

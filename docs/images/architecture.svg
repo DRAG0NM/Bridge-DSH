@@ -71,7 +71,7 @@
     <rect width="180" height="114" rx="12" fill="#1C2230" stroke="#FFFFFF" stroke-opacity="0.12"/>
     <circle cx="18" cy="23" r="4.5" fill="#22C55E"/>
     <text x="30" y="27" fill="#F8FAFC" font-size="13" font-weight="700" font-family="-apple-system, Segoe UI, sans-serif">Harness Agents</text>
-    <text x="16" y="48" fill="#94A3B8" font-size="10.5" font-family="ui-monospace, monospace">Web &amp; Desktop 0.2.2+</text>
+    <text x="16" y="48" fill="#94A3B8" font-size="10.5" font-family="ui-monospace, monospace">Web &amp; Desktop 0.3.0-rc.4+</text>
     <rect x="14" y="58" width="152" height="44" rx="7" fill="#121620" stroke="#22C55E" stroke-opacity="0.35"/>
     <text x="22" y="75" fill="#4ADE80" font-size="10.5" font-weight="600" font-family="ui-monospace, monospace">Restart Adoption</text>
     <text x="22" y="92" fill="#CBD5E1" font-size="10" font-family="ui-monospace, monospace">owned · ledger · disk</text>

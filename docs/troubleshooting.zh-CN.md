@@ -4,7 +4,7 @@
 
 ## 先检查这些
 
-记录插件版本（`0.3.2` 或某个 commit）、Harness 版本与 profile（`web` 或 `desktop`）、Node 版本、操作系统和 MCP 客户端及版本。调用 `bridge_doctor`，并查看 `$DSH_HOME/mcp-bridge/bridge.log` 中相关的脱敏片段。不要共享 token 文件或整份私密会话存档。
+记录插件版本（`0.4.0` 或某个 commit）、Harness 版本与 profile（`web` 或 `desktop`）、Node 版本、操作系统和 MCP 客户端及版本。调用 `bridge_doctor`，并查看 `$DSH_HOME/mcp-bridge/bridge.log` 中相关的脱敏片段。不要共享 token 文件或整份私密会话存档。
 
 `bridge_doctor` 会报告 `status`、`issues[]`、存储根是否有效、端点／令牌是否可读、账本与 live 计数（owned／unowned-ledger／external）、任务计数、模型目录、权限／审批服务以及待删除状态。它绝不输出密钥。
 
@@ -14,7 +14,7 @@
 
 1. 确认目标 Harness 宿主正在运行（`dsh --profile web` 或桌面应用），且插件已加载。
 2. 检查客户端是否指向真正的 `dist-package/bin/stdio.mjs`，同目录应有 `pipe-tls.mjs`。
-3. 确认客户端能够启动 Node 22.19+；图形应用的 `PATH` 可能不同。
+3. 确认客户端能够启动 Node 24.22.3+；图形应用的 `PATH` 可能不同。
 4. 确认中转脚本与 Harness 使用一致的账号、`DSH_HOME`、端点和 token 配置。
 5. 升级后重连 MCP 客户端，旧中转进程不会自动变成新版。
 
@@ -24,14 +24,14 @@
 
 ## 插件因 `engines.dsh` 被拒绝或禁用
 
-DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断。当前范围是 `>=0.2.2-rc.1 <0.2.3`。精确 pin（例如 `0.2.2-rc.1`）**不满足** `0.2.2-rc.5`；不满足的插件会在安装时被拒绝，或在 profile 启动时被禁用。
+DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断。当前范围是 `>=0.3.0-rc.4 <0.3.1`。`0.4.0` 不再支持旧版 `0.2.2-rc.x`；不满足的插件会在安装时被拒绝，或在 profile 启动时被禁用。
 
 - 优先使用范围覆盖你所用 Harness 版本的构建。
 - 如确需为某一对版本承担风险，显式授权：
 
   ```sh
   # 换成你使用的 profile（web 或 desktop）
-  dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.2 --dsh-version 0.2.2-rc.5 --accept-risk
+  dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.4.0 --dsh-version 0.3.0-rc.4 --accept-risk
   ```
 
   豁免按“精确插件版本 + 精确运行时版本”生效；任一版本变化后要重新授予。不要手改 profile 绕过检查。
@@ -65,7 +65,7 @@ DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断。�
 - **`SESSION_NOT_MANAGED`：** 会话是 live 但不在桥接账本中，或对非桥接会话尝试了磁盘恢复。请使用桥接返回的会话。
 - **`SESSION_BUSY`：** 会话正在运行，或仍被另一个桥接任务持有。等待其收敛，不要用删除强行处理。
 - **`UNOWNED_LIVE_SESSION`：** live agent 属于 Harness 或其他组件，桥接不会处置它。可直接用其 `sessionId` 续跑，或先在 Harness 关闭它再重试释放。
-- **`SUBAGENT_NOT_CONTINUABLE`：** 子智能体创建的会话（`origin: "subagent"`）不能通过此桥接继续。
+- **`SUBAGENT_NOT_CONTINUABLE` / `NON_CONTINUABLE_ORIGIN`：** 子智能体会话（`origin: "subagent"`）及旁路／回溯会话（`"side"` / `"rewind"`）不能通过此桥接继续。
 - **`SESSION_CHANGED`：** 准备期间 live 状态变化。重新读取 `list_sessions` 后重试。
 - **`UNSUPPORTED_SESSION_STORAGE`：** 本版本的会话操作仅支持已核对的 `$DSH_HOME/sessions` JSONL 根。不要移动文件或绕过校验来强行兼容。
 
@@ -75,7 +75,7 @@ DSH 依据构建产物 `dist-package/package.json` 的 `engines.dsh` 判断。�
 
 ## 清理限制与待删除队列
 
-**0.3.2 拒绝插件内所有永久删除执行。** `confirm: true`、预览令牌、工具栏、旧 mailbox 命令或自动维护都不能绕过。如需永久删除，请在官方应用或工具中自行检查、手动处理；相关删除流程不在本次验证范围，不提供 `rm` 绕过办法。
+**0.4.0 拒绝插件内所有永久删除执行。** `confirm: true`、预览令牌、工具栏、旧 mailbox 命令或自动维护都不能绕过。如需永久删除，请在官方应用或工具中自行检查、手动处理；相关删除流程不在本次验证范围，不提供 `rm` 绕过办法。
 
 `autoCleanupDays` 现在只控制自动归档，`0` 关闭。旧 `pending-deletes.json` 保持原始字节，不执行、不清空、不迁移为已完成，MCP 和归档开关都不改变这一点。`harness_status.permanentDeletion.pending` 显示保留数量或明确的无法读取状态；JSON 损坏和读取错误不会当作空队列。
 

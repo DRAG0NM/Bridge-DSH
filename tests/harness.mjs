@@ -36,14 +36,21 @@ export async function fixture(seed) {
  const register=(table,name,fn,options)=>{const list=table.get(name)??[];options?.prepend?list.unshift(fn):list.push(fn);table.set(name,list);return ()=>{const i=list.indexOf(fn);if(i>=0)list.splice(i,1)}}
  const waterfall=(table,name,payload,terminal)=>{const list=table.get(name)??[];const run=i=>list[i]?(name==='system-prompt/assemble'?list[i](payload,{},()=>run(i+1)):list[i](payload,()=>run(i+1))):terminal();return run(0)}
  const f={home,ws,values,config,requests,sent,logs,live,saved,workspace,archived,archiveCalls:[],archiveRefusals:new Set(),createGate:null,resumeGate:null,answer:'allowed-once',asked:0,cancels:[],defaultPermission:'workspace-write'}
- // 0.2.2-rc.1 registers each service's durable projection handle in [Service.init],
- // so the fixture builds both services on a real Cordis context instead of
- // Object.create(prototype) with a hand-written ctx.
+ // 0.3.0-rc.4 registers each service's durable projection handle via ctx.sessionData,
+ // so the fixture builds both services on a real Cordis context with an in-memory
+ // sessionData fold provider.
  const services=new Context()
  services.provide('systemPrompt',{context(){},getContextOrder(){return 0}})
  const shell={sandboxMode:'workspace-write'}
  services.provide('shell',shell)
  services.provide('agents',{list:()=>[]})
+ services.provide('sessionData',{
+  register(def){
+   const fold=subject=>subject.snapshotEvents().reduce((s,e)=>def.apply(s,e),def.init())
+   const handle={stateOf:fold,readerFor:subject=>()=>fold(subject),dispose:async()=>{}}
+   return Object.assign(()=>{},handle,{then:(res,rej)=>Promise.resolve(handle).then(res,rej)})
+  },
+ })
  new SessionProjectionRegistry(services)
  const approval=new ApprovalService(services,{policy:'ask'})
  await approval[Service.init]()
@@ -62,7 +69,7 @@ export async function fixture(seed) {
   let idle=Promise.resolve(),control=new AbortController(),turn=events.filter(e=>e.type==='turn/start').length
   const scoped=new Map()
   const session={header:{id,cwd:ws,...(meta.origin?{origin:meta.origin}:{})},inheritedEventCount:0,get seq(){return events.length},eventAt:i=>events[i],snapshotEvents:(from=0)=>events.slice(from),deriveMessages:()=>[...messages],requestHeader:()=>events.findLast(e=>e.type==='request/header')?.data.header,append(type,data){const e={type,data,seq:events.length};events.push(e);return e}}
-  // 0.2.2-rc.1 AgentModel: current() = pending ?? lastUsed ?? AgentOptions route,
+  // 0.3.0-rc.4 AgentModel: current() = pending ?? lastUsed ?? AgentOptions route,
   // select() appends a durable model/selection unless it already matches.
   const model={
    current(){

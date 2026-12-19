@@ -598,6 +598,9 @@ await test('wait_task and wait_any wait for a cancelled runtime and return its f
  assert.ok(f.requests.some(x=>x.text==='slow:5000 settling task'))
  const cancelled=await f.call('cancel_task',{taskId:t.body.taskId})
  assert.equal(cancelled.body.status,'cancelled');assert.equal(cancelled.body.settling,true)
+ assert.equal(cancelled.body.summary,'停止中（等待智能体排空）')
+ const listed=await f.call('list_tasks',{limit:10})
+ assert.equal(listed.body.find(row=>row.taskId===t.body.taskId)?.summary,'停止中（等待智能体排空）')
  // The cancelled-but-draining record is not a completed task yet.
  const mixed=await f.call('wait_any',{taskIds:[t.body.taskId,fast.body.taskId]})
  assert.equal(mixed.body.timedOut,false)
@@ -618,6 +621,48 @@ await test('wait_task and wait_any wait for a cancelled runtime and return its f
  assert.equal(any.body.completed.length,1);assert.equal(any.body.completed[0].taskId,t.body.taskId)
  assert.equal(any.body.completed[0].status,'cancelled');assert.equal(any.body.completed[0].termination.kind,'aborted');assert.deepEqual(any.body.pending,[])
  assert.equal((await f.call('get_task',{taskId:t.body.taskId})).body.settling,undefined)
+})
+await test('origin side and rewind sessions are refused with NON_CONTINUABLE_ORIGIN',async f=>{
+ for(const origin of ['side','rewind']){
+  const liveReply=await f.call('run_task',{task:'continue',sessionId:`session-live-${origin}`})
+  assert.equal(liveReply.body.status,'failed');assert.match(String(liveReply.body.error),/NON_CONTINUABLE_ORIGIN/)
+  const diskReply=await f.call('run_task',{task:'continue',sessionId:`session-disk-${origin}`})
+  assert.equal(diskReply.body.status,'failed');assert.match(String(diskReply.body.error),/NON_CONTINUABLE_ORIGIN/)
+ }
+ assert.equal(f.requests.length,0)
+},async f=>{
+ for(const origin of ['side','rewind']){
+  const liveId=`session-live-${origin}`
+  await f.sessionFile(liveId,{mcp:true,origin})
+  f.live.set(liveId,f.agent(liveId,{provider:'p',model:'a',reasoningEffort:'high'},[],[],{origin}))
+  const diskId=`session-disk-${origin}`
+  await f.sessionFile(diskId,{mcp:true,origin})
+  f.saved.set(diskId,{header:{id:diskId,cwd:f.ws,origin}})
+ }
+})
+await test('0.3.0 TurnEndReason interrupted and forked produce explicit messages',async f=>{
+ for(const [kind,expected] of [['interrupted','Turn interrupted before completion'],['forked','Turn closed at fork boundary']]){
+  const create=f.ctx.agents.create
+  f.ctx.agents.create=async opts=>{
+   const handle=await create(opts)
+   const append=handle.agent.session.append.bind(handle.agent.session)
+   handle.agent.session.append=(type,data)=>type==='turn/end'?append(type,{...data,reason:{kind}}):append(type,data)
+   return handle
+  }
+  const done=await f.call('run_task',{task:`end-${kind}`})
+  assert.equal(done.body.status,'interrupted')
+  assert.equal(done.body.error,expected)
+  assert.equal(done.body.termination.kind,kind)
+  f.ctx.agents.create=create
+ }
+})
+await test('bridge_doctor reports runtime versions without exposing secrets',async f=>{
+ const pkg=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'))
+ const r=await f.call('bridge_doctor')
+ assert.equal(r.error,false)
+ assert.equal(r.body.runtime.bridgeVersion,pkg.version)
+ assert.equal(r.body.runtime.nodeVersion,process.version)
+ assert.equal(r.body.runtime.dshVersion,'0.3.0-rc.4')
 })
 console.log(`REGRESSION ${passed} passed, ${failures} failed`)
 process.exitCode=failures?1:0

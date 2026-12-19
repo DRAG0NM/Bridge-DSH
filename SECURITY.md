@@ -10,7 +10,7 @@ Check the repository's [Security page](https://github.com/DRAG0NM/Bridge-DSH/sec
 
 Once a private channel is established, include the affected bridge commit, Harness version, platform, impact, and a minimal reproduction using synthetic data. Do not reproduce data loss against a real installation.
 
-## Security boundaries (0.3.0, web and desktop profiles)
+## Security boundaries (0.4.0, web and desktop profiles)
 
 - This is a third-party integration, not an official DeepSeek, Anthropic, or OpenAI product.
 - The default transport is local stdio → relay → Windows named pipe / Unix socket with TLS 1.3 and token-derived, role-specific public-key pins (`tls-pinned-v3`). It does not open a TCP port by default. The pins authenticate possession of the shared token, not a process signature.
@@ -20,8 +20,8 @@ Once a private channel is established, include the affected bridge commit, Harne
 - Workspace selection and instructions such as “read only” are not substitutes for an execution sandbox or an access-control policy.
 - **Live-session ownership:** the plugin only releases (`release_session`) agents it created or resumed and holds an `AgentHandle` for. It does not dispose a live agent owned by Harness or another component; such calls fail with `UNOWNED_LIVE_SESSION`. Non-owned live sessions are reused read-only and their approval policy/model are not silently rewritten.
 - **Permanent deletion is unavailable.** The pinned official storage API has no verified safe cross-process deletion boundary. All plugin deletion paths fail closed with `PERMANENT_DELETE_UNSUPPORTED`; automatic maintenance only archives (`stopActivity: false`). Old `pending-deletes.json` data is read and reported, never executed or rewritten. This does not prove external writers are idle.
-- **Subagent sessions** (`origin: "subagent"`) cannot be continued through this bridge.
-- The plugin targets `engines.dsh >=0.2.2-rc.1 <0.2.3` and ships one bundle (`@drag0nm/bridge-dsh`) for the `web` and `desktop` profiles. Other Harness versions, other profiles, and unsupported client/platform combinations are not implied to be supported.
+- **Subagent, side, and rewind sessions** (`origin: "subagent" | "side" | "rewind"`) cannot be continued through this bridge.
+- The plugin targets `engines.dsh >=0.3.0-rc.4 <0.3.1` (Node.js `^24.22.3 || >=26.13.1`) and ships one bundle (`@drag0nm/bridge-dsh`) for the `web` and `desktop` profiles. Other Harness versions, other profiles, and unsupported client/platform combinations are not implied to be supported.
 - Prompts, files, results, and session metadata can contain private information. Share only what you are authorized to send to the selected model provider and MCP client.
 - Protect bridge credentials and local state with appropriate operating-system access controls. Do not commit them or paste them into reports.
 - Prefer archiving over permanent deletion when you may need a session again. Back up important data before testing cleanup features.
@@ -40,7 +40,7 @@ See the user guide for the exact behavior and data locations of the revision you
 
 建立私密渠道后，请提供受影响的插件 commit、Harness 版本、平台、影响和使用模拟数据的最小复现。不要在真实安装环境中复现数据丢失。
 
-### 安全边界（0.3.0，web 与 desktop profile）
+### 安全边界（0.4.0，web 与 desktop profile）
 
 - 这是第三方集成，并非 DeepSeek、Anthropic 或 OpenAI 官方产品。
 - 默认传输为本地 stdio → 中转脚本 → Windows 命名管道／Unix socket，使用 TLS 1.3 与由 token 派生的角色独立公钥锁定（`tls-pinned-v3`）。默认不监听 TCP。锁定认证的是共享 token 的持有者，不是进程签名。
@@ -50,8 +50,8 @@ See the user guide for the exact behavior and data locations of the revision you
 - 工作区选择以及“只读”等文字指令不能替代执行沙箱或访问控制策略。
 - **live 会话所有权：** 插件只释放自己创建／恢复并持有 `AgentHandle` 的 agent（`release_session`）。它不会处置 Harness 或其他组件持有的 live agent；这类调用返回 `UNOWNED_LIVE_SESSION`。非 owned live 会话只被只读复用，其审批策略／模型不会被静默改写。
 - **永久删除不可用：** 固定版本的官方存储 API 没有已验证的跨进程安全删除边界。插件内所有删除入口都以 `PERMANENT_DELETE_UNSUPPORTED` 拒绝；自动维护只归档（`stopActivity: false`）。旧 `pending-deletes.json` 只读报告，绝不执行或改写。这不证明外部写入者空闲。
-- **子智能体会话**（`origin: "subagent"`）不能通过此桥接继续。
-- 目标 Harness 为 `engines.dsh >=0.2.2-rc.1 <0.2.3`，同一份产物（`@drag0nm/bridge-dsh`）面向 `web` 与 `desktop` profile。不意味着支持其他 Harness 版本、其他 profile、客户端或平台组合。
+- **子智能体、旁路与回溯会话**（`origin: "subagent" | "side" | "rewind"`）不能通过此桥接继续。
+- 目标 Harness 为 `engines.dsh >=0.3.0-rc.4 <0.3.1`（Node.js `^24.22.3 || >=26.13.1`），同一份产物（`@drag0nm/bridge-dsh`）面向 `web` 与 `desktop` profile。不意味着支持其他 Harness 版本、其他 profile、客户端或平台组合。
 - 提示词、文件、结果和会话元数据可能包含私密信息。只向所选模型供应商和 MCP 客户端共享你有权提供的内容。
 - 用适当的操作系统访问控制保护桥接凭据和本地状态，不要提交进仓库或粘贴到报告中。
 - 将来可能需要的会话优先归档，不要永久删除。测试清理功能前先备份重要数据。

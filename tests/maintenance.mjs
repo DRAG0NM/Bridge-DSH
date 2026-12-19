@@ -78,12 +78,12 @@ await test('archive retains session path and projection symlink protection',asyn
  const result=await mailbox(f,{action:'cleanup-now'});assert.equal(result.result.archived,0);assert.equal(result.result.failed.length,1);assert.equal(f.archiveCalls.length,0);assert.equal(await readFile(join(f.home,'outside','marker'),'utf8'),'keep')
 },async f=>{f.values.autoCleanupDays=7;await oldSession(f,'link-mcp');const outside=join(f.home,'outside');await mkdir(outside);await writeFile(join(outside,'marker'),'keep');await mkdir(join(f.home,'storages','session_projcache'),{recursive:true});await symlink(outside,join(f.home,'storages','session_projcache','sessions'),process.platform==='win32'?'junction':'dir')})
 await test('official archive implementation checks reported activity without requesting stops and supports unarchive',async()=>{
- const registry=Object.create(WorkspaceRegistry.prototype);let active=true,stops=0,writes=0,checks=0
+ const registry=Object.create(WorkspaceRegistry.prototype);let active=true,stops=0,archivedEvents=0,writes=0,checks=0
  registry.state={workspaceIds:[],archivedSessionIds:[],pinnedSessionIds:['official-fixture']};registry.operationTail=Promise.resolve()
  registry.global={async set(){writes++}}
- Object.defineProperty(registry,'ctx',{value:{get:name=>name==='sessions'?{get:()=>({})}:undefined,async waterfall(name){assert.equal(name,'workspace/session-activity');checks++;return active?[{kind:'fixture',label:'active fixture'}]:[]},async parallel(){stops++}}})
- await assert.rejects(registry.archiveSession('official-fixture',{stopActivity:false}),e=>e.name==='WorkspaceActiveSessionError');assert.equal(writes,0);assert.equal(stops,0)
- active=false;await registry.archiveSession('official-fixture',{stopActivity:false});assert.deepEqual(registry.archivedSessionIds,['official-fixture']);assert.equal(stops,0);assert.equal(checks,2);assert.equal(writes,1)
+ Object.defineProperty(registry,'ctx',{value:{get:name=>name==='sessions'?{get:()=>({})}:undefined,async waterfall(name){assert.equal(name,'workspace/session-activity');checks++;return active?[{kind:'fixture',label:'active fixture'}]:[]},async parallel(name){if(name==='workspace/session-stop')stops++;else if(name==='workspace/session-archived')archivedEvents++}}})
+ await assert.rejects(registry.archiveSession('official-fixture',{stopActivity:false}),e=>e.name==='WorkspaceActiveSessionError');assert.equal(writes,0);assert.equal(stops,0);assert.equal(archivedEvents,0)
+ active=false;await registry.archiveSession('official-fixture',{stopActivity:false});assert.deepEqual(registry.archivedSessionIds,['official-fixture']);assert.equal(stops,0);assert.equal(archivedEvents,1);assert.equal(checks,2);assert.equal(writes,1)
  await registry.unarchiveSession('official-fixture');assert.deepEqual(registry.archivedSessionIds,[]);assert.equal(writes,2)
 })
 const task=()=>({id:'receipt',status:'running',task:'fixture',createdAt:Date.now(),provider:'p',model:'a',progress:{steps:0,toolCalls:0,lastActivityAt:Date.now()}})

@@ -4,7 +4,14 @@ import type { Catalog } from './catalog.ts'
 import type { LedgerEntry } from './ledger.ts'
 import { ACTIVE, type StoredTask } from './tasks.ts'
 
+export interface DoctorRuntimeInfo {
+  bridgeVersion: string
+  nodeVersion: string
+  dshVersion: string | null
+}
+
 export interface DoctorDependencies {
+  runtime?: DoctorRuntimeInfo
   enabled: boolean
   pipePath: string
   httpEnabled: boolean
@@ -116,6 +123,7 @@ export async function collectDoctorReport(deps: DoctorDependencies) {
   return {
     status,
     issues,
+    ...(deps.runtime ? { runtime: deps.runtime } : {}),
     enabled: deps.enabled,
     readyState: deps.readyState,
     startupError: deps.startupError ?? null,

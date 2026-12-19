@@ -10,7 +10,7 @@
 
 <p align="center">
   <img alt="npm" src="https://img.shields.io/npm/v/@drag0nm/bridge-dsh?style=flat-square&color=4D6BFE&labelColor=1F2328">
-  <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
+  <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.4%20%3C0.3.1-334155?style=flat-square&labelColor=1F2328">
   <img alt="Profiles" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
   <img alt="MCP Tools" src="https://img.shields.io/badge/MCP%20tools-16-16A34A?style=flat-square&labelColor=1F2328">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
@@ -18,7 +18,7 @@
 
 Delegating coding work from Antigravity, Claude Code, or Codex into an external agent runtime breaks down fast when clients silently swap models mid-run, background tasks stall on invisible approvals or drop on a transport blip, and a host reload turns active sessions into `CONFIG_CONFLICT`.
 
-**Bridge-DSH** places a native bottom-right control panel (`Settings`, `Tasks`, `Doctor`) directly inside DeepSeek Harness behind a mutually pinned local TLS 1.3 pipe (`tls-pinned-v3`). You lock routing, workspace defaults, and new-session permissions in one place, inspect live tasks or cancel and release handles right in the browser, and continue idle `[MCP]` sessions across restarts—delivered from a single `dist-package/` bundle for both `web` and `desktop` profiles (`0.2.2+`).
+**Bridge-DSH** places a native bottom-right control panel (`Settings`, `Tasks`, `Doctor`) directly inside DeepSeek Harness behind a mutually pinned local TLS 1.3 pipe (`tls-pinned-v3`). You lock routing, workspace defaults, and new-session permissions in one place, inspect live tasks or cancel and release handles right in the browser, and continue idle `[MCP]` sessions across restarts—delivered from a single `dist-package/` bundle for both `web` and `desktop` profiles (`0.3.0-rc.4+`).
 
 ## Features
 
@@ -48,7 +48,7 @@ Delegating coding work from Antigravity, Claude Code, or Codex into an external 
     </td>
     <td width="33%" valign="top">
       <strong>One bundle, both profiles</strong><br>
-      Built for DeepSeek Harness <code>&gt;=0.2.2-rc.1 &lt;0.2.3</code>. The same compiled <code>dist-package/</code> installs directly into both <code>--profile web</code> and <code>--profile desktop</code>.
+      Built for DeepSeek Harness <code>&gt;=0.3.0-rc.4 &lt;0.3.1</code>. The same compiled <code>dist-package/</code> installs directly into both <code>--profile web</code> and <code>--profile desktop</code>.
     </td>
   </tr>
 </table>
@@ -84,13 +84,13 @@ Delegating coding work from Antigravity, Claude Code, or Codex into an external 
 
 ## Quick start & installation
 
-Requirements: Node.js **22.19+** and DeepSeek Harness **0.2.2+** (`>=0.2.2-rc.1 <0.2.3`). Install the prebuilt [`@drag0nm/bridge-dsh`](https://www.npmjs.com/package/@drag0nm/bridge-dsh) package into the Harness profile you run (`web` or `desktop`):
+Requirements: Node.js **24.22.3+** (`^24.22.3 || >=26.13.1`) and DeepSeek Harness **0.3.0-rc.4+** (`>=0.3.0-rc.4 <0.3.1`). Install the prebuilt [`@drag0nm/bridge-dsh`](https://www.npmjs.com/package/@drag0nm/bridge-dsh) package into the Harness profile you run (`web` or `desktop`):
 
 ```sh
 # Web profile
 dsh plugin --profile web add @drag0nm/bridge-dsh
 
-# Desktop profile (0.2.2+ desktop build)
+# Desktop profile (0.3.0-rc.4+ desktop build)
 dsh plugin --profile desktop add @drag0nm/bridge-dsh
 ```
 

@@ -1,5 +1,5 @@
 /**
- * dsh-mcp-bridge — host face.
+ * @drag0nm/bridge-dsh — host face.
  *
  * Runs an MCP (Streamable HTTP) server inside DeepSeek Harness so an external
  * clients (such as Antigravity, Claude Code, or Codex) can hand tasks to Harness agents. Provider / model /
@@ -38,6 +38,7 @@ import { samePath } from './paths.ts'
 import { PERMANENT_DELETE_SUPPORTED, PERMANENT_DELETE_MESSAGE, refusePermanentDelete } from './deletion.ts'
 import { collectDoctorReport } from './doctor.ts'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 
 const BRIDGE_PACKAGE = (() => {
   try {
@@ -48,6 +49,16 @@ const BRIDGE_PACKAGE = (() => {
     }
   } catch {
     return { name: '@drag0nm/bridge-dsh', version: '0.0.0' }
+  }
+})()
+
+const DSH_RUNTIME_VERSION: string | null = (() => {
+  try {
+    const req = createRequire(import.meta.url)
+    const pkg = req('@deepseek-ai/dsh-agent/package.json') as { version?: unknown }
+    return typeof pkg.version === 'string' && pkg.version ? pkg.version : null
+  } catch {
+    return null
   }
 })()
 
@@ -360,7 +371,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   }
 
   function applyApproval(agent: any, mode: SelectionSettings['approvalMode'], initializing = false) {
-    // No grant is synthesized. 0.2.1-rc.2 supports ask/never and allowed-once only.
+    // No grant is synthesized; Harness approval supports ask/never and allowed-once only.
     if (mode === 'inherit') return
     if (initializing) setApprovalPolicy(agent.session, mode)
     else {
@@ -460,7 +471,9 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     if (live) {
       await settle(live)
       if (live.status === 'running' || executingElsewhere()) throw new Error('SESSION_BUSY: Harness 中的会话仍在运行')
-      if (live.session?.header?.origin === 'subagent') throw new Error('SUBAGENT_NOT_CONTINUABLE: 子智能体会话不能通过此工具继续')
+      const origin = live.session?.header?.origin
+      if (origin === 'subagent') throw new Error('SUBAGENT_NOT_CONTINUABLE: 子智能体会话不能通过此工具继续')
+      if (origin === 'side' || origin === 'rewind') throw new Error(`NON_CONTINUABLE_ORIGIN: ${origin} 会话不能通过此工具继续`)
       const cat = await catalog()
       const opt = live.options?.provider && live.options?.model
         ? { provider: live.options.provider, model: live.options.model, ...(live.options.reasoningEffort ? { reasoningEffort: live.options.reasoningEffort } : {}) }
@@ -482,7 +495,9 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       return live
     }
     const snapshot = await requireSession(id, false)
-    if (snapshot?.header?.origin === 'subagent') throw new Error('SUBAGENT_NOT_CONTINUABLE: 子智能体会话不能通过此工具继续')
+    const snapshotOrigin = snapshot?.header?.origin
+    if (snapshotOrigin === 'subagent') throw new Error('SUBAGENT_NOT_CONTINUABLE: 子智能体会话不能通过此工具继续')
+    if (snapshotOrigin === 'side' || snapshotOrigin === 'rewind') throw new Error(`NON_CONTINUABLE_ORIGIN: ${snapshotOrigin} 会话不能通过此工具继续`)
     const preset = await presetId()
     if (c.agents.get(SessionId(id))) throw new Error('SESSION_CHANGED: 恢复期间 live 会话已出现，请重试')
     const control = routeControl(signal)
@@ -703,6 +718,8 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       else if (consumed.droppedUnrun) record.status = 'cancelled'
       else if (reason?.kind === 'completed') record.status = 'done'
       else if (reason?.kind === 'aborted') record.status = reason.reason.kind === 'disposed' ? 'interrupted' : 'cancelled'
+      else if (reason?.kind === 'interrupted') { record.status = 'interrupted'; record.error = 'Turn interrupted before completion' }
+      else if (reason?.kind === 'forked') { record.status = 'interrupted'; record.error = 'Turn closed at fork boundary' }
       else if (reason?.kind === 'error' || reason?.kind === 'blocked' || reason?.kind === 'max-tokens') {
         record.status = 'failed'
         record.error = reason.kind === 'error' ? reason.error.message : reason.kind
@@ -871,7 +888,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       ...rest,
       ...(verbose ? { task, ...(result ? { result } : {}) } : { taskPreview: task.slice(0, 120), ...(compactResult ? { result: compactResult } : {}) }),
       ...(settling ? { settling: true } : {}),
-      ...(ACTIVE.includes(record.status) ? { summary: describeProgress(record), idleSec } : {}),
+      ...(isLive(record) ? { summary: describeProgress(record), idleSec } : {}),
     }
   }
 
@@ -1274,7 +1291,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
           reason: pendingApproval.reason === undefined ? undefined : preview(pendingApproval.reason, 120),
         },
       },
-      summary: active ? describeProgress(record) : undefined,
+      summary: active || (record.status === 'cancelled' && hasRuntime) ? describeProgress(record) : undefined,
       error: record.error === undefined ? undefined : preview(record.error, 160),
     }
   }
@@ -1306,6 +1323,11 @@ export function apply(ctx: Context, config: BridgeConfig): void {
 
   function doctorReport() {
     return collectDoctorReport({
+      runtime: {
+        bridgeVersion: BRIDGE_PACKAGE.version,
+        nodeVersion: process.version,
+        dshVersion: DSH_RUNTIME_VERSION,
+      },
       enabled: config.enabled.get(),
       pipePath: config.pipePath || defaultPipePath(),
       httpEnabled: config.httpEnabled,
@@ -1364,6 +1386,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     return {
       status: report.status,
       issues: report.issues.map(redact),
+      ...(report.runtime ? { runtime: report.runtime } : {}),
       enabled: report.enabled,
       readyState: report.readyState,
       startupError: report.startupError === null ? null : redact(report.startupError),
@@ -1679,7 +1702,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
         taskId: r.id, status: r.status, task: r.task.slice(0, 80), sessionId: r.sessionId, workspace: r.workspace?.title,
         createdAt: new Date(r.createdAt).toISOString(),
         ...(r.status === 'cancelled' && runtimes.has(r.id) ? { settling: true } : {}),
-        ...(ACTIVE.includes(r.status) ? { summary: describeProgress(r) } : {}),
+        ...(isLive(r) ? { summary: describeProgress(r) } : {}),
       }))))
     server.tool('cancel_task', '取消任务（停止 Harness 中正在执行的智能体）', { taskId: z.string() }, ({ taskId }) => guarded(async () => {
       const record = findTask(taskId)

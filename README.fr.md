@@ -10,7 +10,7 @@
 
 <p align="center">
   <img alt="npm" src="https://img.shields.io/npm/v/@drag0nm/bridge-dsh?style=flat-square&color=4D6BFE&labelColor=1F2328">
-  <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-0.2.2--rc.1..rc.5-334155?style=flat-square&labelColor=1F2328">
+  <img alt="DeepSeek Harness" src="https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.4%20%3C0.3.1-334155?style=flat-square&labelColor=1F2328">
   <img alt="Profils" src="https://img.shields.io/badge/profiles-Web%20%26%20Desktop-334155?style=flat-square&labelColor=1F2328">
   <img alt="Outils MCP" src="https://img.shields.io/badge/MCP%20tools-16-16A34A?style=flat-square&labelColor=1F2328">
   <img alt="Licence" src="https://img.shields.io/badge/license-MIT-334155?style=flat-square&labelColor=1F2328">
@@ -18,7 +18,7 @@
 
 Déléguer du travail de code depuis Antigravity, Claude Code ou Codex vers un runtime d'agent externe tourne vite court : le client change silencieusement de modèle ou de répertoire en cours d'exécution, une tâche longue se bloque sur une approbation invisible ou perd sa progression lors d'une coupure de transport, et un rechargement de l'hôte transforme les sessions actives en `CONFIG_CONFLICT`.
 
-**Bridge-DSH** intègre un panneau de contrôle natif en bas à droite de DeepSeek Harness (Réglages, Tâches, Diagnostic) et l'expose via un tube TLS 1.3 à authentification mutuelle (`tls-pinned-v3`). Le routage des modèles, l'espace de travail par défaut et les permissions des nouvelles sessions se verrouillent à un seul endroit ; l'interface web permet de suivre la file, les approbations et les autodiagnostics en direct, d'annuler une tâche, de libérer un handle inactif et de reprendre une session après redémarrage — le tout depuis un unique `dist-package/` pour les profils `web` et `desktop` (`0.2.2+`).
+**Bridge-DSH** intègre un panneau de contrôle natif en bas à droite de DeepSeek Harness (Réglages, Tâches, Diagnostic) et l'expose via un tube TLS 1.3 à authentification mutuelle (`tls-pinned-v3`). Le routage des modèles, l'espace de travail par défaut et les permissions des nouvelles sessions se verrouillent à un seul endroit ; l'interface web permet de suivre la file, les approbations et les autodiagnostics en direct, d'annuler une tâche, de libérer un handle inactif et de reprendre une session après redémarrage — le tout depuis un unique `dist-package/` pour les profils `web` et `desktop` (`0.3.0-rc.4+`).
 
 ## Points clés
 
@@ -48,7 +48,7 @@ Déléguer du travail de code depuis Antigravity, Claude Code ou Codex vers un r
     </td>
     <td width="33%" valign="top">
       <strong>Un seul paquet, deux profils</strong><br>
-      Conçu pour DeepSeek Harness <code>&gt;=0.2.2-rc.1 &lt;0.2.3</code>, le même <code>dist-package/</code> compilé s'installe directement dans <code>--profile web</code> comme dans <code>--profile desktop</code>.
+      Conçu pour DeepSeek Harness <code>&gt;=0.3.0-rc.4 &lt;0.3.1</code>, le même <code>dist-package/</code> compilé s'installe directement dans <code>--profile web</code> comme dans <code>--profile desktop</code>.
     </td>
   </tr>
 </table>
@@ -84,13 +84,13 @@ Déléguer du travail de code depuis Antigravity, Claude Code ou Codex vers un r
 
 ## Démarrage rapide et installation
 
-Prérequis : Node.js **22.19+** et DeepSeek Harness **0.2.2+** (`>=0.2.2-rc.1 <0.2.3`). Installez le paquet précompilé [`@drag0nm/bridge-dsh`](https://www.npmjs.com/package/@drag0nm/bridge-dsh) dans le profil Harness que vous utilisez (`web` ou `desktop`) :
+Prérequis : Node.js **24.22.3+** (`^24.22.3 || >=26.13.1`) et DeepSeek Harness **0.3.0-rc.4+** (`>=0.3.0-rc.4 <0.3.1`). Installez le paquet précompilé [`@drag0nm/bridge-dsh`](https://www.npmjs.com/package/@drag0nm/bridge-dsh) dans le profil Harness que vous utilisez (`web` ou `desktop`) :
 
 ```sh
 # Profil Web
 dsh plugin --profile web add @drag0nm/bridge-dsh
 
-# Profil Desktop (0.2.2+)
+# Profil Desktop (0.3.0-rc.4+)
 dsh plugin --profile desktop add @drag0nm/bridge-dsh
 ```
 

@@ -2,12 +2,12 @@
 
 English | [简体中文](installation.zh-CN.md) | [README](../README.md)
 
-These instructions describe bridge **0.3.2** for DeepSeek Harness **`web` and `desktop` profiles** (0.2.2+). One `dist-package/` serves both profiles.
+These instructions describe bridge **0.4.0** for DeepSeek Harness **`web` and `desktop` profiles** (`0.3.0-rc.4+`). One `dist-package/` serves both profiles.
 
 ## Requirements and compatibility
 
-- DeepSeek Harness **0.2.2+** with the profile you use (`web` or `desktop`) and the CLI (`dsh`). The verified range is **`engines.dsh >=0.2.2-rc.1 <0.2.3`**; both `web` and `desktop` profiles consume the same `@drag0nm/bridge-dsh` bundle.
-- Node.js **22.19 or later**, and an MCP client that can launch a local stdio server on the same computer as Harness. Building from source additionally uses npm and Git.
+- DeepSeek Harness **0.3.0-rc.4+** with the profile you use (`web` or `desktop`) and the CLI (`dsh`). The verified range is **`engines.dsh >=0.3.0-rc.4 <0.3.1`**; both `web` and `desktop` profiles consume the same `@drag0nm/bridge-dsh` bundle.
+- Node.js **24.22.3 or later** (`^24.22.3 || >=26.13.1`), and an MCP client that can launch a local stdio server on the same computer as Harness. Building from source additionally uses npm and Git.
 
 Other Harness versions, profiles, clients, and operating systems are not implied to be supported. See [compatibility and design boundaries](development-plan.md#3-兼容矩阵).
 
@@ -20,7 +20,7 @@ The published `@drag0nm/bridge-dsh` package ships prebuilt `lib/`, `bin/`, and `
 dsh plugin --profile web add @drag0nm/bridge-dsh
 dsh --profile web
 
-# Desktop profile (0.2.2+ desktop build)
+# Desktop profile (0.3.0-rc.4+ desktop build)
 dsh plugin --profile desktop add @drag0nm/bridge-dsh
 ```
 
@@ -46,11 +46,11 @@ Use the Harness CLI to add `dist-package/` to the profile you use (`web` or `des
 dsh plugin --profile web add "/absolute/path/to/Bridge-DSH/dist-package"
 dsh --profile web
 
-# Desktop profile (0.2.2+ desktop build)
+# Desktop profile (0.3.0-rc.4+ desktop build)
 dsh plugin --profile desktop add "/absolute/path/to/Bridge-DSH/dist-package"
 ```
 
-The same bundle is installed in both cases; the client manifest declares `dsh.client.platform: "web"`, which both 0.2.2+ hosts consume. The plugin publishes as `@drag0nm/bridge-dsh` and inserts a bridge entry with id `mcp-bridge` into the profile's composed config. `id` is intentionally kept for compatibility with existing settings namespaces.
+The same bundle is installed in both cases; the client manifest declares `dsh.client.platform: "web"`, which both 0.3.0-rc.4+ hosts consume. The plugin publishes as `@drag0nm/bridge-dsh` and inserts a bridge entry with id `mcp-bridge` into the profile's composed config. `id` is intentionally kept for compatibility with existing settings namespaces.
 
 On the first successful startup, the plugin creates `$DSH_HOME/harness-mcp-token.txt` and publishes `$DSH_HOME/mcp-bridge/endpoint.json`. `$DSH_HOME` defaults to `~/.dsh`. The MCP relay must use the same account and data home, or be explicitly configured to reach the intended instance.
 
@@ -158,17 +158,17 @@ These tools inspect bridge/Harness state; they do not launch an agent task. A su
 4. Update the checkout, install locked dependencies, rebuild, and re-add `dist-package/` if its path changed.
 5. Restart the host (`dsh web` or the desktop app), reconnect the client, and repeat the state checks above.
 
-Update the **plugin and the entire relay `bin/` directory together**. Version 0.3.2 uses `tls-pinned-v3`; it does not fall back to older plaintext or PSK handshakes. Copying only `stdio.mjs` is insufficient because it imports `pipe-tls.mjs`.
+Update the **plugin and the entire relay `bin/` directory together**. Version 0.4.0 uses `tls-pinned-v3`; it does not fall back to older plaintext or PSK handshakes. Copying only `stdio.mjs` is insufficient because it imports `pipe-tls.mjs`.
 
 ### Version requirements and exemptions
 
 DSH evaluates `engines.dsh` from the built `dist-package/package.json` (falling back to `@deepseek-ai/dsh-*` peers only when `engines.dsh` is absent). An unmet requirement blocks installation in the plugin manager and leaves a CLI-installed plugin disabled at profile startup until an exemption is granted.
 
-The current range `>=0.2.2-rc.1 <0.2.3` accepts `0.2.2-rc.1` through `0.2.2-rc.N` (verified on rc.1 and rc.5). If you deliberately run a version outside it, use the exact-pair exemption:
+The current range `>=0.3.0-rc.4 <0.3.1` accepts `0.3.0-rc.4` through `0.3.0`. If you deliberately run a version outside it, use the exact-pair exemption:
 
 ```sh
 # Use the profile you run (web or desktop)
-dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.3.2 --dsh-version 0.2.2-rc.5 --accept-risk
+dsh plugin --profile web allow-version @drag0nm/bridge-dsh@0.4.0 --dsh-version 0.3.0-rc.4 --accept-risk
 ```
 
 Exemptions are stored in the profile's `compatibility.json` and must be re-granted for each plugin/runtime version pair. Prefer updating the supported range over granting exemptions.
