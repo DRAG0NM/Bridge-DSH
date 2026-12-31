@@ -6,6 +6,18 @@ import {fixture,gate,sleep} from './harness.mjs'
 let failures=0,passed=0
 let caseIndex=0
 const test=async(name,fn,seed)=>{if(++caseIndex>Number(process.env.DMB_REGRESSION_CASE_LIMIT??Infinity))return;let f;try{f=await fixture(seed);await fn(f);passed++;console.log('PASS '+name)}catch(e){failures++;console.error('FAIL '+name+': '+e.message)}finally{await f?.close()}}
+await test('DSH 0.4 resolves the main directory from the default environment',async f=>{
+ delete f.workspace.path
+ f.workspace.defaultEnvironmentId='env-1'
+ f.ctx.workspaceRegistry.environments={mainDirectory(id){assert.equal(id,'env-1');return f.ws}}
+ const listed=await f.call('list_workspaces')
+ assert.equal(listed.body[0].path,f.ws)
+ const sessions=await f.call('list_sessions',{workspace:f.ws})
+ assert.equal(sessions.body.workspace.path,f.ws)
+ const started=await f.call('run_task',{task:'use the default workspace'})
+ assert.equal(started.body.status,'done')
+ assert.equal(started.body.workspace.path,f.ws)
+})
 await test('new MCP sessions apply official permission presets including sandbox and approval',async f=>{
  for(const preset of ['read-only','workspace-write','danger-full-access']){
   f.values.newSessionPermission=preset
