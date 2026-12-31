@@ -125,7 +125,8 @@ interface BridgeConfig {
 
 interface WorkspaceLike {
   readonly id: string
-  readonly path: string
+  readonly path?: string
+  readonly defaultEnvironmentId?: string
   readonly title: string
   readonly sessionIds: readonly string[]
   attachSession(id: unknown): Promise<void>
@@ -290,6 +291,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   // ---- workspace resolution ---------------------------------------------
 
   const registry = () => c.workspaceRegistry as {
+    environments?: { mainDirectory(id: string): string }
     list(): WorkspaceLike[]
     get(id: unknown): WorkspaceLike | undefined
     resolveByPath(path: string): Promise<WorkspaceLike | undefined>
@@ -301,11 +303,20 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     unpinSession(id: unknown): Promise<void>
   }
 
+  // DSH 0.4 workspaces own an environment. Only its main directory is the
+  // starting cwd. Keep the direct path for 0.3 records.
+  function workspacePath(workspace: WorkspaceLike): string {
+    const id = workspace.defaultEnvironmentId
+    const path = id === undefined ? workspace.path : registry().environments?.mainDirectory(id)
+    if (!path) throw new Error(`工作区 ${workspace.id} 没有可用的主目录`)
+    return path
+  }
+
   function findWorkspace(query: string): WorkspaceLike | undefined {
     const list = registry().list()
     return list.find(w => w.id === query)
       ?? list.find(w => w.title === query)
-      ?? list.find(w => samePath(w.path, query))
+      ?? list.find(w => samePath(workspacePath(w), query))
   }
 
   function workspaceNotFound(query: string): Error {
@@ -327,7 +338,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   async function resolveTarget(args: TaskArgs): Promise<{ cwd: string; workspace?: WorkspaceLike }> {
     if (args.workspace) {
       const known = findWorkspace(args.workspace)
-      if (known) return { cwd: await ensureDirectory(known.path), workspace: known }
+      if (known) return { cwd: await ensureDirectory(workspacePath(known)), workspace: known }
       if (!/[\\/]/.test(args.workspace)) throw workspaceNotFound(args.workspace)
       const cwd = await ensureDirectory(args.workspace)
       const reg = registry()
@@ -338,7 +349,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     if (preferred) {
       const workspace = findWorkspace(preferred)
       if (!workspace) throw new Error(`默认工作区 ${preferred} 已不存在，请在 Harness 工具栏重新选择`)
-      return { cwd: await ensureDirectory(workspace.path), workspace }
+      return { cwd: await ensureDirectory(workspacePath(workspace)), workspace }
     }
     throw new Error('未指定 workspace，且 Harness 工具栏未设置默认工作区。请在 Harness 右下角工具栏选择默认工作区，或明确告诉我用哪个工作区。')
   }
@@ -816,7 +827,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
         if (reg.archivedSessionIds.map(String).includes(record.sessionId!)) await reg.unarchiveSession(SessionId(record.sessionId!))
         runtime.controller.signal.throwIfAborted()
         record.cwd = agent.session.header.cwd
-        if (target?.workspace) record.workspace = { id: target.workspace.id, title: target.workspace.title, path: target.workspace.path }
+        if (target?.workspace) record.workspace = { id: target.workspace.id, title: target.workspace.title, path: target.cwd }
         record.approval = {
           mode: c.get('approval')?.effectivePolicy?.(agent.session) ?? 'unknown',
           source: legacyApproval !== 'inherit' ? 'toolbar-managed-session' : args.sessionId ? 'stored-session'
@@ -1068,7 +1079,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     const workspace = findWorkspace(query)
     if (!workspace) throw workspaceNotFound(query)
     const rows = await Promise.all(workspace.sessionIds.map(id => describeSession(String(id))))
-    return { workspace: { id: workspace.id, title: workspace.title, path: workspace.path }, sessions: rows.filter(r => includeArchived || !r.archived) }
+    return { workspace: { id: workspace.id, title: workspace.title, path: workspacePath(workspace) }, sessions: rows.filter(r => includeArchived || !r.archived) }
   }
 
   // ---- permanent deletion: unavailable in this pinned storage contract ----
@@ -1586,7 +1597,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       providerAllowOverrides: snapshot().providerAllowOverrides,
       configVersion: configVersion(snapshot()), configSource: 'toolbar-v2',
       startupError, storageError: taskStore.error,
-      defaultWorkspace: workspace ? { id: workspace.id, title: workspace.title, path: workspace.path } : null,
+      defaultWorkspace: workspace ? { id: workspace.id, title: workspace.title, path: workspacePath(workspace) } : null,
       ...(mode === 'single'
         ? { model: { provider: config.singleProvider.get() || fallback?.provider, model: config.singleModel.get() || fallback?.model, reasoningEffort: config.singleEffort.get() || null } }
         : { provider: config.providerId.get() || fallback?.provider, defaultModel: config.providerDefaultModel.get() || null, defaultReasoningEffort: config.providerDefaultEffort.get() || null }),
@@ -1642,7 +1653,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     server.tool('list_models', '列出当前允许使用的模型和推理等级（单模型模式只有锁定的那一个）', {}, () => guarded(listModels))
     server.tool('list_workspaces', '列出 Harness 的全部工作区', {}, () => guarded(async () => {
       const preferred = config.defaultWorkspace.get()
-      return registry().list().map(w => ({ id: w.id, title: w.title, path: w.path, sessions: w.sessionIds.length, isDefault: w.id === preferred }))
+      return registry().list().map(w => ({ id: w.id, title: w.title, path: workspacePath(w), sessions: w.sessionIds.length, isDefault: w.id === preferred }))
     }))
     server.tool('list_sessions', '列出某个工作区的会话', {
       workspace: z.string().describe('工作区 id、名称或路径'),
