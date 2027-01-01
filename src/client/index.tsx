@@ -63,7 +63,7 @@ interface BridgeState {
   saving: boolean
 }
 
-interface WorkspaceRow { workspaceId: string; title: string; path: string }
+interface WorkspaceRow { workspaceId: string; title: string; path?: string; defaultEnvironmentId?: string }
 
 interface Command {
   action: 'delete-session' | 'manage-sessions' | 'cleanup-now' | 'inspect-status' | 'cancel-task' | 'release-session'
@@ -574,7 +574,7 @@ function Toolbar({ useBridge, useWorkspaces, save, sendCommand, reload }: Toolba
             <select value={settings?.defaultWorkspace ?? ''} disabled={!settings}
               onChange={e => void save({ defaultWorkspace: e.target.value })}>
               <option value="">（未设置，需调用方指定）</option>
-              {workspaces.map(w => <option key={w.workspaceId} value={w.workspaceId} title={w.path}>{w.title}</option>)}
+              {workspaces.map(w => <option key={w.workspaceId} value={w.workspaceId} title={w.path || undefined}>{w.title}</option>)}
             </select>
           </label>
 

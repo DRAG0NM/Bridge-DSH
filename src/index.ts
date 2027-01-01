@@ -125,7 +125,8 @@ interface BridgeConfig {
 
 interface WorkspaceLike {
   readonly id: string
-  readonly path: string
+  readonly path?: string
+  readonly defaultEnvironmentId?: string
   readonly title: string
   readonly sessionIds: readonly string[]
   attachSession(id: unknown): Promise<void>
@@ -290,6 +291,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   // ---- workspace resolution ---------------------------------------------
 
   const registry = () => c.workspaceRegistry as {
+    environments?: { mainDirectory(id: string): string; get?(id: string): unknown }
     list(): WorkspaceLike[]
     get(id: unknown): WorkspaceLike | undefined
     resolveByPath(path: string): Promise<WorkspaceLike | undefined>
@@ -301,11 +303,47 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     unpinSession(id: unknown): Promise<void>
   }
 
-  function findWorkspace(query: string): WorkspaceLike | undefined {
+  // DSH 0.4 workspaces own an environment whose main directory is the starting
+  // cwd; 0.3 records carry `path` directly. Non-throwing for discovery/listing.
+  function tryWorkspacePath(workspace: WorkspaceLike): string | undefined {
+    const id = workspace.defaultEnvironmentId
+    if (id !== undefined) {
+      try {
+        const dir = registry().environments?.mainDirectory(id)
+        if (dir) return dir
+      } catch {
+        return undefined
+      }
+    }
+    return workspace.path || undefined
+  }
+
+  function workspacePath(workspace: WorkspaceLike): string {
+    const path = tryWorkspacePath(workspace)
+    if (!path) throw new Error(`工作区 ${workspace.id} 没有可用的主目录`)
+    return path
+  }
+
+  async function findWorkspace(query: string): Promise<WorkspaceLike | undefined> {
     const list = registry().list()
-    return list.find(w => w.id === query)
+    const direct = list.find(w => w.id === query)
       ?? list.find(w => w.title === query)
-      ?? list.find(w => samePath(w.path, query))
+      ?? list.find(w => {
+        const path = tryWorkspacePath(w)
+        return path !== undefined && samePath(path, query)
+      })
+    if (direct || !/[\\/]/.test(query)) return direct
+    // Resolve Windows 8.3 short paths (e.g. RUNNER~1) and symlinks against canonicalized main directories.
+    const canonical = await realpath(query).catch(() => undefined)
+    if (!canonical) return undefined
+    for (const w of list) {
+      const path = tryWorkspacePath(w)
+      if (path === undefined) continue
+      if (samePath(path, canonical)) return w
+      const canonicalPath = await realpath(path).catch(() => undefined)
+      if (canonicalPath && samePath(canonicalPath, canonical)) return w
+    }
+    return undefined
   }
 
   function workspaceNotFound(query: string): Error {
@@ -326,8 +364,8 @@ export function apply(ctx: Context, config: BridgeConfig): void {
    */
   async function resolveTarget(args: TaskArgs): Promise<{ cwd: string; workspace?: WorkspaceLike }> {
     if (args.workspace) {
-      const known = findWorkspace(args.workspace)
-      if (known) return { cwd: await ensureDirectory(known.path), workspace: known }
+      const known = await findWorkspace(args.workspace)
+      if (known) return { cwd: await ensureDirectory(workspacePath(known)), workspace: known }
       if (!/[\\/]/.test(args.workspace)) throw workspaceNotFound(args.workspace)
       const cwd = await ensureDirectory(args.workspace)
       const reg = registry()
@@ -336,9 +374,9 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     }
     const preferred = config.defaultWorkspace.get()
     if (preferred) {
-      const workspace = findWorkspace(preferred)
+      const workspace = await findWorkspace(preferred)
       if (!workspace) throw new Error(`默认工作区 ${preferred} 已不存在，请在 Harness 工具栏重新选择`)
-      return { cwd: await ensureDirectory(workspace.path), workspace }
+      return { cwd: await ensureDirectory(workspacePath(workspace)), workspace }
     }
     throw new Error('未指定 workspace，且 Harness 工具栏未设置默认工作区。请在 Harness 右下角工具栏选择默认工作区，或明确告诉我用哪个工作区。')
   }
@@ -368,6 +406,11 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       owned.delete(candidate)
       void old.dispose().catch(error => logger.warn(`dispose ${candidate} failed`))
     }
+  }
+
+  function approvalPolicyOf(session: unknown): string | undefined {
+    const approval = c.get('approval')
+    return approval?.effectivePolicy?.(session) ?? approval?.overrideOf?.(session)
   }
 
   function applyApproval(agent: any, mode: SelectionSettings['approvalMode'], initializing = false) {
@@ -484,7 +527,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
         const reqLabel = `${selection.provider}/${selection.model}${selection.reasoningEffort ? ` (${selection.reasoningEffort})` : ''}`
         throw new Error(`CONFIG_CONFLICT: 该 [MCP] 会话当前正由 Harness 持有为 live 状态（${curLabel}），与工具栏当前锁定配置（${reqLabel}）不一致；请对齐工具栏配置或重开 Harness 后重试`)
       }
-      const policy = c.get('approval')?.effectivePolicy?.(live.session)
+      const policy = approvalPolicyOf(live.session)
       if (mode !== 'inherit' && policy !== mode) {
         throw new Error(`CONFIG_CONFLICT: 该 [MCP] 会话当前审批策略（${policy ?? 'unknown'}）与工具栏配置（${mode}）不一致，不能静默覆盖外部 live 会话的审批保护`)
       }
@@ -816,9 +859,9 @@ export function apply(ctx: Context, config: BridgeConfig): void {
         if (reg.archivedSessionIds.map(String).includes(record.sessionId!)) await reg.unarchiveSession(SessionId(record.sessionId!))
         runtime.controller.signal.throwIfAborted()
         record.cwd = agent.session.header.cwd
-        if (target?.workspace) record.workspace = { id: target.workspace.id, title: target.workspace.title, path: target.workspace.path }
+        if (target?.workspace) record.workspace = { id: target.workspace.id, title: target.workspace.title, path: target.cwd }
         record.approval = {
-          mode: c.get('approval')?.effectivePolicy?.(agent.session) ?? 'unknown',
+          mode: approvalPolicyOf(agent.session) ?? 'unknown',
           source: legacyApproval !== 'inherit' ? 'toolbar-managed-session' : args.sessionId ? 'stored-session'
             : resolved.settings.newSessionPermission !== 'default' ? 'toolbar-new-session-preset' : 'harness-new-session-default',
           preset: c.get('permissionPresets')?.current?.(agent.session), persistentGrants: false,
@@ -986,11 +1029,25 @@ export function apply(ctx: Context, config: BridgeConfig): void {
 
   // ---- workspaces & sessions ----------------------------------------------
 
+  function resolveStorageRoot(): unknown {
+    const sp = c.sessionPersistence
+    if (typeof sp?.root === 'string') return sp.root
+    if (typeof sp?.rootPath === 'string') return sp.rootPath
+    if (typeof sp?.persistenceId === 'string') {
+      try {
+        const parsed = JSON.parse(sp.persistenceId)
+        if (Array.isArray(parsed) && typeof parsed[1] === 'string') return parsed[1]
+      } catch { /* ignore malformed persistenceId */ }
+    }
+    return sp?.root
+  }
+
   async function requireStorageRoot() {
-    // This pinned backend exposes its configured root as a JS data property.
+    // This pinned backend exposes its configured root as a JS data property
+    // (`root` in 0.3 JSONL, `rootPath` / `persistenceId` in 0.4 SQLite).
     // Use it only as a refusal guard, never as a caller-controlled delete target.
-    const root = c.sessionPersistence.root
-    const refuse = () => { throw new Error('UNSUPPORTED_SESSION_STORAGE: 仅支持已核对的 $DSH_HOME/sessions JSONL 存储根') }
+    const root = resolveStorageRoot()
+    const refuse = () => { throw new Error('UNSUPPORTED_SESSION_STORAGE: 仅支持已核对的 $DSH_HOME/sessions 存储根') }
     if (typeof root !== 'string') return refuse()
     try {
       const expected = await files.safe(['sessions'])
@@ -1013,6 +1070,9 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   }
 
   async function sessionTitle(id: string): Promise<string | undefined> {
+    const live = c.agents.get(SessionId(id))
+    const liveTitle = live ? c.get('sessionTitle')?.get?.(live.session)?.title : undefined
+    if (typeof liveTitle === 'string' && liveTitle) return liveTitle
     const cache = await files.cache(id)
     try {
       const value = JSON.parse(cache ? await readFile(cache, 'utf8') : '{}')?.record?.rows?.title?.val
@@ -1065,10 +1125,10 @@ export function apply(ctx: Context, config: BridgeConfig): void {
   }
 
   async function listSessions(query: string, includeArchived: boolean) {
-    const workspace = findWorkspace(query)
+    const workspace = await findWorkspace(query)
     if (!workspace) throw workspaceNotFound(query)
     const rows = await Promise.all(workspace.sessionIds.map(id => describeSession(String(id))))
-    return { workspace: { id: workspace.id, title: workspace.title, path: workspace.path }, sessions: rows.filter(r => includeArchived || !r.archived) }
+    return { workspace: { id: workspace.id, title: workspace.title, path: tryWorkspacePath(workspace) ?? null }, sessions: rows.filter(r => includeArchived || !r.archived) }
   }
 
   // ---- permanent deletion: unavailable in this pinned storage contract ----
@@ -1335,7 +1395,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       endpointFile,
       tokenFile: config.authTokenFile || join(dshHome(), 'harness-mcp-token.txt'),
       dshHome: dshHome(),
-      sessionsRoot: c.sessionPersistence?.root,
+      sessionsRoot: resolveStorageRoot(),
       startupError,
       storageError: taskStore.error,
       readyState,
@@ -1345,7 +1405,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       ownedIds: () => [...owned.keys()],
       tasks: () => taskStore.records.values(),
       catalog,
-      approvalAvailable: typeof c.get('approval')?.effectivePolicy === 'function',
+      approvalAvailable: typeof c.get('approval')?.effectivePolicy === 'function' || typeof c.get('approval')?.overrideOf === 'function',
       permissionPresetsAvailable: typeof c.get('permissionPresets')?.current === 'function',
       defaultPreset: c.get('permissionPresets')?.defaultPreset ?? null,
       pendingDeletes: pendingDiagnostics,
@@ -1569,7 +1629,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     const mode = config.mode.get()
     const fallback = defaultSelection()
     const preferred = config.defaultWorkspace.get()
-    const workspace = preferred ? findWorkspace(preferred) : undefined
+    const workspace = preferred ? await findWorkspace(preferred) : undefined
     return {
       enabled: config.enabled.get(),
       mode,
@@ -1586,7 +1646,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
       providerAllowOverrides: snapshot().providerAllowOverrides,
       configVersion: configVersion(snapshot()), configSource: 'toolbar-v2',
       startupError, storageError: taskStore.error,
-      defaultWorkspace: workspace ? { id: workspace.id, title: workspace.title, path: workspace.path } : null,
+      defaultWorkspace: workspace ? { id: workspace.id, title: workspace.title, path: tryWorkspacePath(workspace) ?? null } : null,
       ...(mode === 'single'
         ? { model: { provider: config.singleProvider.get() || fallback?.provider, model: config.singleModel.get() || fallback?.model, reasoningEffort: config.singleEffort.get() || null } }
         : { provider: config.providerId.get() || fallback?.provider, defaultModel: config.providerDefaultModel.get() || null, defaultReasoningEffort: config.providerDefaultEffort.get() || null }),
@@ -1642,7 +1702,7 @@ export function apply(ctx: Context, config: BridgeConfig): void {
     server.tool('list_models', '列出当前允许使用的模型和推理等级（单模型模式只有锁定的那一个）', {}, () => guarded(listModels))
     server.tool('list_workspaces', '列出 Harness 的全部工作区', {}, () => guarded(async () => {
       const preferred = config.defaultWorkspace.get()
-      return registry().list().map(w => ({ id: w.id, title: w.title, path: w.path, sessions: w.sessionIds.length, isDefault: w.id === preferred }))
+      return registry().list().map(w => ({ id: w.id, title: w.title, path: tryWorkspacePath(w) ?? null, sessions: w.sessionIds.length, isDefault: w.id === preferred }))
     }))
     server.tool('list_sessions', '列出某个工作区的会话', {
       workspace: z.string().describe('工作区 id、名称或路径'),

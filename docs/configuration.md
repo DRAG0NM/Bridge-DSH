@@ -2,7 +2,7 @@
 
 English | [简体中文](configuration.zh-CN.md) | [README](../README.md)
 
-This page describes **Bridge-DSH (`@drag0nm/bridge-dsh`) 0.4.0** for the Harness **`web` and `desktop` profiles** (`engines.dsh >=0.3.0-rc.4 <0.3.1`, Node.js `^24.22.3 || >=26.13.1`). Both profiles share the same bundle and toolbar UI. Use `harness_status` to inspect current configuration and storage health, `bridge_doctor` for a read-only self-check, and `list_models` for the choices currently permitted to the caller.
+This page describes **Bridge-DSH (`@drag0nm/bridge-dsh`) 0.5.0** for the Harness **`web` and `desktop` profiles** (`engines.dsh >=0.3.0-rc.4 <0.3.1 || >=0.4.0-rc.2 <0.4.1-0`, Node.js `^24.22.3 || >=26.13.1`). Both profiles share the same bundle and toolbar UI. Use `harness_status` to inspect current configuration and storage health, `bridge_doctor` for a read-only self-check, and `list_models` for the choices currently permitted to the caller.
 
 ## Model selection
 

@@ -5,6 +5,7 @@
 import { build } from 'esbuild'
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { validateBoundedDshRange } from './scripts/dsh-range.mjs'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const out = `${root}dist-package/`
@@ -25,7 +26,8 @@ if (typeof VERSION !== 'string' || VERSION.trim() === '') throw new Error('packa
 if (typeof DESCRIPTION !== 'string' || DESCRIPTION.trim() === '') throw new Error('package.json description is required')
 if (typeof LICENSE !== 'string' || LICENSE.trim() === '') throw new Error('package.json license is required')
 if (typeof AUTHOR !== 'string' || AUTHOR.trim() === '') throw new Error('package.json author is required')
-if (typeof DSH_RANGE !== 'string' || !/^>=0\.3\.0-rc\.4\s+<\d+\.\d+\.\d+(-0)?$/.test(DSH_RANGE.trim())) throw new Error('package.json engines.dsh must be a range starting at >=0.3.0-rc.4 with an upper bound')
+const dshRangeError = validateBoundedDshRange(DSH_RANGE)
+if (dshRangeError) throw new Error(dshRangeError)
 const DSH_PEERS = ['@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-user-approval']
 
 // Shell-shared browser modules (dsh-client-web platform.ts); everything else is inlined.

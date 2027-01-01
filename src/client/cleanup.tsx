@@ -15,7 +15,7 @@ export type CleanupCommand = { action: 'cleanup-now' } | {
   previewToken?: string
 }
 
-interface WorkspaceRow { workspaceId: string; title: string; path: string }
+interface WorkspaceRow { workspaceId: string; title: string; path?: string; defaultEnvironmentId?: string }
 
 const ACTION_LABEL: Record<BatchAction, string> = { archive: '归档', unarchive: '取消归档', delete: '永久删除' }
 
@@ -116,7 +116,7 @@ export function CleanupSection({ autoCleanupDays, cleanupStatus, defaultWorkspac
           </div>
           <label className="dmb-field">
             <select value={target} onChange={e => { setWorkspace(e.target.value); setNotice(null) }}>
-              {workspaces.map(w => <option key={w.workspaceId} value={w.workspaceId} title={w.path}>{w.title}</option>)}
+              {workspaces.map(w => <option key={w.workspaceId} value={w.workspaceId} title={w.path || undefined}>{w.title}</option>)}
             </select>
           </label>
           <p className="dmb-note">自动与手动维护均为仅归档（保留会话文件与账本）；永久删除在当前版本不可用。</p>

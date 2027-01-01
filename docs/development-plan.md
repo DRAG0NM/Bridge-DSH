@@ -1,11 +1,11 @@
-# 开发与演进计划：Bridge-DSH 0.4.0（Web + Desktop 双端）
+# 开发与演进计划：Bridge-DSH 0.5.0（Web + Desktop 双端）
 
 本文记录 Bridge-DSH（`@drag0nm/bridge-dsh`）的演进阶段、实测结果、兼容矩阵与架构边界。
 
-- 当前版本：`0.4.0`（`@drag0nm/bridge-dsh`，单包同时面向 `web` 与 `desktop` profile）
-- 目标 Harness：`engines.dsh >=0.3.0-rc.4 <0.3.1`（`engines.node ^24.22.3 || >=26.13.1`）
+- 当前版本：`0.5.0`（`@drag0nm/bridge-dsh`，单包同时面向 `web` 与 `desktop` profile）
+- 目标 Harness：`engines.dsh >=0.3.0-rc.4 <0.3.1 || >=0.4.0-rc.2 <0.4.1-0`（`engines.node ^24.22.3 || >=26.13.1`）
 - 早期基础参考：部分早期桥梁机制借鉴自 `FishCityBee/dsh-mcp-bridge`（MIT），独立维护与重构记录见下文
-- 记录时间：2026-12-09
+- 记录时间：2027-01-01
 
 ---
 
@@ -155,11 +155,21 @@ rc.5 兼容（只读）结论：
   - `src/client/index.tsx`：mailbox `poll` 定时器在发送失败、超时、完成及插件卸载时立即清理。
 - **验证状态**：离线 `npm run check` 全绿（`tsc -p .`、`build.mjs`、smoke 35/35、units 11/11、regression 68/68、pipe-security 11/11 + 1 win32 skip、recheck 16/16、maintenance 20/20、toolbar-inspect 3/3、`verify-dist`）。本机当前 Node 为 `v24.16.0`（低于 `0.3.0-rc.4` 要求的 `^24.22.3 || >=26.13.1`），`0.3.0-rc.4` 真机宿主与浏览器交互复测待升级 Node 环境后补测。
 
+### Wave 11：适配 DeepSeek Harness `0.4.0-rc.2` 并保留 `0.3.0-rc.4` 兼容（`0.5.0`）
+
+- **引擎与依赖升级**：`engines.dsh` 更新为 `>=0.3.0-rc.4 <0.3.1 || >=0.4.0-rc.2 <0.4.1-0`（同时接纳 `0.3.0-rc.4` 与 `0.4.0-rc.2`，显式排除 `0.4.1-alpha.1`）；全量 `@deepseek-ai/dsh-*` 开发依赖升级至 `0.4.0-rc.2`，`@deepseek-ai/cordis` 升至 `~4.3.0`，`@deepseek-ai/schemastery` 升至 `~3.21.0`；`build.mjs` 与 `scripts/verify-dist.mjs` 改用共享 `scripts/dsh-range.mjs` 有界 SemVer 范围校验。
+- **DSH 0.4 工作区与存储适配（吸收并修复社区 PR #4）**：
+  - `src/index.ts` 新增非抛出 `tryWorkspacePath` 与严格 `workspacePath`：在 `findWorkspace`、`list_workspaces` 与 `harness_status` 中安全跳过缺失主目录或缺失环境记录的 0.4 工作区，仅在需要具体 `cwd` 的 `resolveTarget` 保留严格报错。
+  - `findWorkspace` 支持对含路径分隔符的查询做 `realpath` 归一化回退，解决 Windows 8.3 短路径（如 `RUNNER~1` 与 `runneradmin`）及符号链接与 `dsh-workspace@0.4.0-rc.2` `realpathNormalize` 主目录不一致问题。
+  - `resolveStorageRoot` 同步兼容 `0.3` JSONL（`sessionPersistence.root`）与 `0.4` SQLite（`dsh-session-persistence-sqlite` 暴露的 `rootPath` / `persistenceId`）。
+  - `approvalPolicyOf` 兼容 `dsh-user-approval@0.4.0-rc.2`（`effectivePolicy` 运行时存在并在类型上收紧为私有、`overrideOf` 公开）。
+  - 核查客户端 `dsh-api-workspace-controller@0.4.0-rc.2` 与 `dsh-client-ui-workspace@0.4.0-rc.2`：`WorkspaceView` 仍由服务端从 `environments.mainDirectory` 投影 `path`，并在 `src/client/{index,cleanup}.tsx` 对可选 `path` 与 `defaultEnvironmentId` 做防御性兼容。
+
 ---
 
 ## 3. 兼容矩阵
 
-| 项目 | 0.2.2-rc.1 / rc.5（历史 0.3.2） | 0.3.0-rc.4（当前 0.4.0） | 说明 |
+| 项目 | 0.3.0-rc.4（`0.4.0` / 兼容保留） | 0.4.0-rc.2（当前 `0.5.0`） | 说明 |
 | --- | --- | --- | --- |
 | 离线全套（本仓库） | ✅ 实测 | —（离线依赖固定 rc.1） | `npm run check`（含 `toolbar-inspect.mjs` 与 `verify-dist.mjs`） |
 | 隔离安装 + 启动 + 管道 + 16 MCP 工具 + Web 资产 | — | ✅ 实测 | 临时 `DSH_HOME`，无凭证 |

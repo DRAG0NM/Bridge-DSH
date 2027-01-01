@@ -6,6 +6,80 @@ import {fixture,gate,sleep} from './harness.mjs'
 let failures=0,passed=0
 let caseIndex=0
 const test=async(name,fn,seed)=>{if(++caseIndex>Number(process.env.DMB_REGRESSION_CASE_LIMIT??Infinity))return;let f;try{f=await fixture(seed);await fn(f);passed++;console.log('PASS '+name)}catch(e){failures++;console.error('FAIL '+name+': '+e.message)}finally{await f?.close()}}
+await test('DSH 0.4 resolves the main directory from the default environment',async f=>{
+ delete f.workspace.path
+ f.workspace.defaultEnvironmentId='env-1'
+ f.ctx.workspaceRegistry.environments={mainDirectory(id){assert.equal(id,'env-1');return f.ws}}
+ const canonicalWs=await fs.realpath(f.ws)
+ const listed=await f.call('list_workspaces')
+ assert.equal(listed.body[0].path,f.ws)
+ const sessions=await f.call('list_sessions',{workspace:f.ws})
+ assert.equal(sessions.body.workspace.path,f.ws)
+ const started=await f.call('run_task',{task:'use the default workspace'})
+ assert.equal(started.body.status,'done')
+ assert.equal(started.body.workspace.path,canonicalWs)
+ // Also verify canonicalized stored mainDirectory matches uncanonicalized / 8.3 queries.
+ f.ctx.workspaceRegistry.environments={mainDirectory(){return canonicalWs}}
+ const byAlias=await f.call('list_sessions',{workspace:f.ws})
+ assert.equal(byAlias.error,false)
+ assert.equal(byAlias.body.workspace.path,canonicalWs)
+})
+await test('DSH 0.4 broken or empty workspace does not break listing, status, valid lookup, or creation',async f=>{
+ const validDir=join(f.home,'valid-ws'),createdDir=join(f.home,'created-ws')
+ await mkdir(validDir);await mkdir(createdDir)
+ const canonicalValid=await fs.realpath(validDir),canonicalCreated=await fs.realpath(createdDir)
+ const brokenMissing={id:'ws-broken-missing',title:'BrokenMissing',defaultEnvironmentId:'env-missing',sessionIds:[],async attachSession(){}}
+ const brokenEmpty={id:'ws-broken-empty',title:'BrokenEmpty',defaultEnvironmentId:'env-empty',sessionIds:[],async attachSession(){}}
+ const valid={id:'ws-valid',title:'Valid',defaultEnvironmentId:'env-valid',sessionIds:[],async attachSession(id){this.sessionIds.push(String(id))}}
+ const workspaces=[brokenMissing,brokenEmpty,valid]
+ f.ctx.workspaceRegistry.list=()=>workspaces
+ f.ctx.workspaceRegistry.get=id=>workspaces.find(w=>w.id===id)
+ f.ctx.workspaceRegistry.resolveByPath=async p=>workspaces.find(w=>w.defaultEnvironmentId==='env-valid'&&p===canonicalValid)
+ f.ctx.workspaceRegistry.create=async p=>{const w={id:'ws-created',title:'Created',defaultEnvironmentId:'env-created',sessionIds:[],async attachSession(id){this.sessionIds.push(String(id))}};workspaces.push(w);return w}
+ f.ctx.workspaceRegistry.environments={mainDirectory(id){
+  if(id==='env-missing')throw new Error(`no environment has the id '${id}'`)
+  if(id==='env-empty')return ''
+  if(id==='env-valid')return validDir
+  if(id==='env-created')return canonicalCreated
+  throw new Error(`unknown env ${id}`)
+ }}
+ f.values.defaultWorkspace='ws-broken-missing'
+ const st=await f.call('harness_status')
+ assert.equal(st.error,false)
+ assert.deepEqual(st.body.defaultWorkspace,{id:'ws-broken-missing',title:'BrokenMissing',path:null})
+ const listed=await f.call('list_workspaces')
+ assert.equal(listed.error,false)
+ assert.equal(listed.body.find(w=>w.id==='ws-broken-missing').path,null)
+ assert.equal(listed.body.find(w=>w.id==='ws-broken-empty').path,null)
+ assert.equal(listed.body.find(w=>w.id==='ws-valid').path,validDir)
+ const foundValid=await f.call('run_task',{task:'use valid by path',workspace:validDir})
+ assert.equal(foundValid.body.status,'done')
+ assert.equal(foundValid.body.workspace.id,'ws-valid')
+ assert.equal(foundValid.body.workspace.path,canonicalValid)
+ const created=await f.call('run_task',{task:'create new workspace',workspace:createdDir})
+ assert.equal(created.body.status,'done')
+ assert.equal(created.body.workspace.id,'ws-created')
+ assert.equal(created.body.workspace.path,canonicalCreated)
+ // Targeting a broken workspace directly where a concrete cwd is required must still fail explicitly.
+ const brokenById=await f.call('run_task',{task:'target broken',workspace:'ws-broken-missing'})
+ assert.equal(brokenById.error,true)
+ assert.match(String(brokenById.body),/没有可用的主目录/)
+ const brokenByDefault=await f.call('run_task',{task:'target broken default'})
+ assert.equal(brokenByDefault.error,true)
+ assert.match(String(brokenByDefault.body),/没有可用的主目录/)
+})
+await test('DSH 0.4 SQLite sessionPersistence (rootPath without root) passes storage checks',async f=>{
+ const root=f.ctx.sessionPersistence.root
+ await mkdir(root,{recursive:true})
+ delete f.ctx.sessionPersistence.root
+ f.ctx.sessionPersistence.rootPath=root
+ f.ctx.sessionPersistence.persistenceId=JSON.stringify(['sqlite',root])
+ const doc=await f.call('bridge_doctor')
+ assert.equal(doc.error,false)
+ assert.equal(doc.body.storage.rootValid,true)
+ const listed=await f.call('list_sessions',{workspace:'ws'})
+ assert.equal(listed.error,false)
+})
 await test('new MCP sessions apply official permission presets including sandbox and approval',async f=>{
  for(const preset of ['read-only','workspace-write','danger-full-access']){
   f.values.newSessionPermission=preset
@@ -662,7 +736,7 @@ await test('bridge_doctor reports runtime versions without exposing secrets',asy
  assert.equal(r.error,false)
  assert.equal(r.body.runtime.bridgeVersion,pkg.version)
  assert.equal(r.body.runtime.nodeVersion,process.version)
- assert.equal(r.body.runtime.dshVersion,'0.3.0-rc.4')
+ assert.equal(r.body.runtime.dshVersion,'0.4.0-rc.2')
 })
 console.log(`REGRESSION ${passed} passed, ${failures} failed`)
 process.exitCode=failures?1:0

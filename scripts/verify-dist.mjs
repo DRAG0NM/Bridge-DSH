@@ -4,6 +4,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { validateBoundedDshRange } from './dsh-range.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const dist = `${root}dist-package/`
@@ -25,7 +26,8 @@ check(manifest.license === source.license, 'dist license matches source', `${man
 check(manifest.type === 'module' && manifest.main === 'lib/index.js', 'dist type/main')
 check(manifest.engines?.node === source.engines?.node, 'dist engines.node matches source', `${manifest.engines?.node} != ${source.engines?.node}`)
 check(manifest.engines?.dsh === source.engines?.dsh, 'dist engines.dsh matches source', `${manifest.engines?.dsh} != ${source.engines?.dsh}`)
-check(/^>=0\.3\.0-rc\.4 <\d+\.\d+\.\d+(-0)?$/.test(manifest.engines?.dsh ?? ''), 'dist engines.dsh is a bounded 0.3.0-rc.4+ range', manifest.engines?.dsh)
+const dshRangeError = validateBoundedDshRange(manifest.engines?.dsh)
+check(dshRangeError === null, 'dist engines.dsh is a bounded 0.3.0-rc.4 + 0.4.0-rc.2 range', dshRangeError ?? manifest.engines?.dsh)
 
 check(manifest.dsh?.bundle?.patch === './cordis.patch.yml', 'dist dsh.bundle.patch')
 check(manifest.dsh?.client?.platform === 'web', 'dist dsh.client.platform is web', manifest.dsh?.client?.platform)
